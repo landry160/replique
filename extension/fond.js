@@ -180,6 +180,64 @@ async function testerCle({ cle }) {
   } catch (e) { return { ok: false, code: 'reseau', erreur: 'Groq est injoignable : vérifie ta connexion.' }; }
 }
 
+// ---------- OpenSubtitles : trouver le fichier de sous-titres d'un film (demande du 25 nov.) ----------
+// La clé de la personne (gratuite, « API consumer » sur opensubtitles.com) reste dans son navigateur.
+// Le service exige les paramètres en minuscules et dans l'ordre alphabétique (sinon il redirige).
+const OS_DEFAUT = 'https://api.opensubtitles.com/api/v1';
+async function configOS() {
+  const d = await chrome.storage.local.get(['cleOpenSubtitles', 'apiOpenSubtitles']);
+  return { cle: String(d.cleOpenSubtitles || '').trim(), api: String(d.apiOpenSubtitles || OS_DEFAUT).replace(/\/+$/, '') };
+}
+// Le nom de l'application : un navigateur remplace « User-Agent » par le sien ; OpenSubtitles lit alors « X-User-Agent »
+const AGENT_OS = () => 'Replique v' + chrome.runtime.getManifest().version;
+const enTetesOS = (cle) => ({ 'Api-Key': cle, 'User-Agent': AGENT_OS(), 'X-User-Agent': AGENT_OS(), Accept: 'application/json' });
+const requeteOS = (p) => Object.keys(p).filter((k) => p[k] !== null && p[k] !== undefined && p[k] !== '').sort()
+  .map((k) => k + '=' + encodeURIComponent(String(p[k]).toLowerCase())).join('&');
+function codeOS(r) { return r.status === 401 || r.status === 403 ? 'cle' : r.status === 406 || r.status === 429 ? 'quota' : 'http-' + r.status; }
+
+async function chercherSousTitres({ titre, annee, saison, episode, langue }, _exp, cleEssai) {
+  const { cle: cleRangee, api } = await configOS();
+  const cle = cleEssai || cleRangee;
+  if (!cle) return { ok: false, code: 'sans-cle' };
+  const p = { query: titre, languages: langue, year: annee };
+  if (saison) { p.season_number = saison; p.episode_number = episode; }
+  let r;
+  try { r = await fetch(api + '/subtitles?' + requeteOS(p), { headers: enTetesOS(cle) }); } catch (e) { return { ok: false, code: 'reseau' }; }
+  if (!r.ok) return { ok: false, code: codeOS(r) };
+  const j = await r.json().catch(() => ({}));
+  // Les meilleurs d'abord : pas de traduction automatique, sans descriptions des sons, les plus téléchargés
+  const candidats = (j.data || []).map((d) => d.attributes || {})
+    .filter((a) => a.files && a.files[0] && !a.ai_translated && !a.machine_translated && String(a.language || '').toLowerCase().startsWith(langue))
+    .map((a) => ({ id: a.files[0].file_id, nom: a.release || a.files[0].file_name || 'OpenSubtitles', telechargements: +a.download_count || 0, malentendants: !!a.hearing_impaired }))
+    .sort((x, y) => (x.malentendants - y.malentendants) || (y.telechargements - x.telechargements))
+    .slice(0, 5);
+  return { ok: true, candidats };
+}
+
+// Un fichier en UTF-8 de préférence ; sinon l'encodage des vieux .srt (Windows-1252)
+function decoderTexte(octets) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(octets); } catch (e) { return new TextDecoder('windows-1252').decode(octets); }
+}
+async function telechargerSousTitres({ id }) {
+  const { cle, api } = await configOS();
+  if (!cle) return { ok: false, code: 'sans-cle' };
+  try {
+    const r = await fetch(api + '/download', { method: 'POST', headers: { ...enTetesOS(cle), 'Content-Type': 'application/json' }, body: JSON.stringify({ file_id: id }) });
+    if (!r.ok) return { ok: false, code: codeOS(r) };
+    const j = await r.json().catch(() => ({}));
+    if (!j.link) return { ok: false, code: 'quota' };
+    const f = await fetch(j.link);
+    if (!f.ok) return { ok: false, code: 'http-' + f.status };
+    return { ok: true, texte: decoderTexte(new Uint8Array(await f.arrayBuffer())), restants: j.remaining ?? null };
+  } catch (e) { return { ok: false, code: 'reseau' }; }
+}
+// Vérifier une clé avant de l'enregistrer : une petite recherche (ne coûte aucun téléchargement)
+async function testerCleOS({ cle }) {
+  const r = await chercherSousTitres({ titre: 'inception', langue: 'en' }, null, String(cle || '').trim());
+  if (r.ok) return { ok: true };
+  return { ok: false, code: r.code, erreur: r.code === 'cle' ? 'Clé refusée par OpenSubtitles.' : r.code === 'reseau' ? 'OpenSubtitles est injoignable : vérifie ta connexion.' : 'OpenSubtitles ne répond pas (' + r.code + ').' };
+}
+
 // Raccourcis clavier (chrome://extensions/shortcuts) : envoyés au cadre qui a la vidéo principale de l'onglet actif
 async function executerCommande(nom, onglet) {
   const tab = onglet && onglet.id >= 0 ? onglet : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
@@ -203,6 +261,11 @@ const TRAITEMENTS = {
   ponctuer,
   'traduire-local': traduireLocal,
   'tester-cle': testerCle,
+  'chercher-st': (msg) => chercherSousTitres(msg),
+  'telecharger-st': telechargerSousTitres,
+  'tester-cle-os': testerCleOS,
+  // Le titre de l'onglet, pour le script d'un lecteur intégré (le titre du cadre est souvent celui du lecteur)
+  'titre?': (msg, exp) => ({ titre: (exp.tab && exp.tab.title) || '' }),
   // Le site de l'onglet, pour le script d'un lecteur intégré (Firefox ne le donne pas dans un cadre)
   'site?': (msg, exp) => { try { return { site: new URL(exp.tab.url).hostname || 'local' }; } catch (e) { return { site: null }; } },
 };

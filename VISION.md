@@ -23,6 +23,8 @@ Quatrième retour, le même jour (dictée, résumée) : on commence par les fonc
 
 Cinquième retour, le même soir : « moi j’utilise principalement Firefox… est-ce que je vais pouvoir l’installer dans Firefox, Edge, tous les autres navigateurs ? », puis « go, installe Firefox Developer Edition », et la version Firefox : **un seul code, deux paquets** (le ZIP pour Chrome et Edge, le .xpi pour Firefox).
 
+Sixième retour, le 25 nov. : signer le paquet Firefox chez Mozilla (« non listé »), puis les prochaines fonctionnalités, dans cet ordre : **trouver le .srt tout seul**, se souvenir de chaque film, deux langues à la fois.
+
 Étude de faisabilité du 24 novembre 2026 : [docs/etude-faisabilite.html](docs/etude-faisabilite.html) (copie locale ; la page publiée ce jour-là n'est plus en ligne).
 
 ## Intention
@@ -47,7 +49,7 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 ## Ce qui ne doit pas changer
 
 - **Rien à faire.** L’extension s’allume toute seule sur chaque vidéo qui joue avec le son ; on peut l’éteindre pour un site, ou couper ce réglage. La langue du film se reconnaît toute seule ; on ne choisit que celle des sous-titres.
-- **La source se choisit seule** : le fichier s’il y en a un, sinon l’IA. Les réglages fins sont rangés un niveau plus loin.
+- **La source se choisit seule** : le fichier s’il y en a un — déposé par la personne, ou trouvé tout seul sur OpenSubtitles pour un film ou un épisode (avec sa clé gratuite), recalé sur la voix et écarté s’il ne s’y cale pas — sinon l’IA. Les réglages fins sont rangés un niveau plus loin.
 - **Le texte sur l’image**, en plein écran aussi, calé sur l’horloge de la vidéo : pause, retour en arrière, vitesse ; il monte au-dessus des commandes du lecteur quand elles sont visibles.
 - **Français et anglais, dans les deux sens.**
 - **Un mode gratuit sans clé ni compte**, et le mode précis (clé Groq gratuite, la même que Verbe) en un clic.

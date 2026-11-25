@@ -41,6 +41,7 @@
     </fieldset>
 
     <div id="bloc-ia" class="bloc">
+      <p id="note-os" class="note" role="status" hidden></p>
       <fieldset class="rangee">
         <legend>Moteur</legend>
         <div class="seg" id="choix-moteur">
@@ -122,11 +123,21 @@
         <ul id="liste-raccourcis"></ul>
         <button type="button" id="changer-raccourcis" class="lien">Changer les raccourcis</button>
       </div>
+      <div id="bloc-os" class="carte">
+        <label for="cle-os">Trouver les sous-titres d’un film tout seul : ta clé OpenSubtitles</label>
+        <div class="champ">
+          <input type="password" id="cle-os" placeholder="Clé d’API" autocomplete="off" spellcheck="false">
+          <button type="button" id="enregistrer-cle-os" class="btn-2">Enregistrer</button>
+        </div>
+        <p class="note"><a href="https://www.opensubtitles.com/consumers" target="_blank" rel="noopener">Obtenir une clé gratuite</a> · pour les films et épisodes ; le titre de la vidéo part chez OpenSubtitles.</p>
+        <p id="etat-cle-os" class="note" role="status"></p>
+      </div>
       <button type="button" id="changer-cle" class="lien">Changer la clé Groq</button>
+      <button type="button" id="changer-cle-os" class="lien" hidden>Changer la clé OpenSubtitles</button>
     </details>
   </main>
 
-  <footer class="pied">Réplique 0.5.1 · aucune vidéo ni aucun texte n’est gardé</footer>
+  <footer class="pied">Réplique 0.6.0 · aucune vidéo ni aucun texte n’est gardé</footer>
   <script src="panneau.js"></script>
 </body>
 </html>

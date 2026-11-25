@@ -2,7 +2,7 @@
 (function (racine) {
   'use strict';
   const STP = racine.STP = racine.STP || {};
-  STP.version = '0.5.1';
+  STP.version = '0.6.0';
 
   STP.enBase64 = function (u8) {
     let s = '';
@@ -90,5 +90,31 @@
     if (s < 59.95) return s.toFixed(1).replace('.', ',') + ' s';
     const t = Math.round(s), m = Math.floor(t / 60), r = t % 60;
     return r ? m + ' min ' + r + ' s' : m + ' min';
+  };
+
+  // Titre de la page → ce qu'on cherche sur OpenSubtitles : { titre, annee, saison, episode } ou null.
+  // « (3) Inception (2010) - Regarder en VF | MonSite » → { titre: 'Inception', annee: 2010 } ;
+  // « The Office S02E05 - Netflix » → { titre: 'The Office', saison: 2, episode: 5 }.
+  const SITES = /^(youtube|netflix|prime video|amazon prime video|disney\+?|crave|tou\.tv|ici tou\.tv|apple tv\+?|max|hbo max|paramount\+?|plex|jellyfin|emby|vimeo|dailymotion|twitch|crunchyroll|mubi|tubi|pluto tv)$/i;
+  const BRUIT = /\b(regarder|watch(ing)?|streaming|en ligne|online|gratuit(ement)?|free|full movie|film complet|bande[- ]annonce|trailer|vf|vostfr|vost|vo|french|truefrench|multi|subfrench|hd|fhd|uhd|4k|2160p|1080p|720p|480p|web[- ]?(dl|rip)?|bluray|blu[- ]ray|brrip|bdrip|dvdrip|hdrip|hdtv|x264|x265|h264|h265|hevc|aac|ac3|dts)\b/gi;
+  STP.titreVideo = function (titrePage) {
+    const t = String(titrePage || '').replace(/^\(\d+\)\s*/, '').replace(/[\[{][^\]}]*[\]}]/g, ' ');
+    // Morceaux séparés par « - », « | », « – », « — », « · » : on retire ceux qui ne sont qu'un nom de site
+    const morceaux = t.split(/\s+[-|–—·:]{1,2}\s+|\s*\|\s*/).map((m) => m.trim()).filter((m) => m && !SITES.test(m) && !/\.(com|net|org|fr|ca|tv|to|io)$/i.test(m));
+    // Le premier morceau qui garde un vrai titre une fois le bruit enlevé (« Regarder en VF » n'en est pas un)
+    const net = (m) => m.replace(BRUIT, ' ').replace(/\s+/g, ' ').trim();
+    let saison = null, episode = null, annee = null, titre = '';
+    for (const m of morceaux) {
+      let x = m;
+      const ep = /\bS(\d{1,2})\s*E(\d{1,3})\b/i.exec(x) || /\b(\d{1,2})x(\d{2,3})\b/.exec(x)
+        || /\b(?:saison|season)\s*(\d{1,2})\D{0,12}?(?:épisode|episode|ep\.?)\s*(\d{1,3})\b/i.exec(x);
+      if (ep && saison === null) { saison = +ep[1]; episode = +ep[2]; x = x.slice(0, ep.index) + ' ' + x.slice(ep.index + ep[0].length); }
+      const an = /\(?\b(19[3-9]\d|20[0-4]\d)\b\)?/.exec(x);
+      if (an && annee === null && x.replace(an[0], '').trim()) { annee = +an[1]; x = x.replace(an[0], ' '); }
+      x = net(x).replace(/[\s,.;:–—-]+$/, '').replace(/^[\s,.;:–—-]+/, '');
+      const vide = x.split(' ').every((w) => /^(en|le|la|les|l'|du|de|des|un|une|film|the|a|movie|in|français|francais|english|anglais)$/i.test(w));
+      if (!titre && !vide && /[\p{L}\d]{2,}/u.test(x)) titre = x;
+    }
+    return titre ? { titre, annee, saison, episode } : null;
   };
 })(globalThis);

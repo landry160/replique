@@ -23,15 +23,33 @@
     return location.hostname || 'local';
   })();
   // L'écoute gratuite demande la reconnaissance vocale du navigateur, branchée sur le son de la vidéo (Chrome).
-  // Firefox n'en a pas encore : l'IA y écoute avec la clé Groq (pré-écoute) ; un fichier marche partout.
-  const ecouteGratuitePossible = typeof (window.SpeechRecognition || window.webkitSpeechRecognition) === 'function'
+  // Sans elle, l'IA écoute avec la clé Groq (pré-écoute) ; un fichier marche partout.
+  let ecouteGratuitePossible = typeof (window.SpeechRecognition || window.webkitSpeechRecognition) === 'function'
     && typeof HTMLMediaElement.prototype.captureStream === 'function';
+  // Firefox 162 a une reconnaissance « sur l'ordinateur » seulement (pas de service en ligne), et chaque langue se
+  // télécharge d'abord. Langue absente, elle accepte le son puis échoue sans un mot (vu le 25 nov. : « L'IA écoute… »
+  // et rien d'autre). Donc, dans Firefox : écoute gratuite seulement si une langue est installée, et alors sur
+  // l'ordinateur ; sinon, comme avant (clé Groq, OpenSubtitles ou fichier).
+  const firefox = /\bFirefox\//.test(navigator.userAgent);
+  let reconnaissanceLocale = false;
+  const verificationEcoute = (async () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!firefox || !ecouteGratuitePossible) return;
+    try {
+      if (typeof SR.available !== 'function') { ecouteGratuitePossible = false; return; }
+      const etats = await Promise.all(['fr-FR', 'en-US'].map((l) => SR.available({ langs: [l], processLocally: true })));
+      C.verifEcoute = etats;
+      if (etats.includes('available')) reconnaissanceLocale = true; else ecouteGratuitePossible = false;
+    } catch (e) { ecouteGratuitePossible = false; }
+  })();
 
   let reglages = { ...DEFAUTS };
   let cleGroq = false;
+  let cleOS = false;          // clé OpenSubtitles : trouver le fichier d'un film tout seul
+  let osDureeMin = 1200;      // on ne cherche que pour une vidéo longue (film, épisode) : 20 min
   let autoGlobal = true;   // « s'active tout seul sur chaque vidéo » (réglage général)
   // jeton : annule un démarrage en cours quand un autre commence ; eteint : la PERSONNE a éteint (panneau)
-  const C = { video: null, affichage: null, mode: 'arret', fichier: null, ia: new STP.Repliques(), live: null, pre: null, secours: null, message: '', ton: 'info', boucle: 0, dernierTexte: null, jeton: 0, eteint: false, aRapporte: false, langueEntendue: null, votesLangue: { fr: 0, en: 0 }, souris: 0, titre: '' };
+  const C = { video: null, affichage: null, mode: 'arret', fichier: null, ia: new STP.Repliques(), live: null, pre: null, secours: null, message: '', ton: 'info', boucle: 0, dernierTexte: null, jeton: 0, eteint: false, aRapporte: false, langueEntendue: null, votesLangue: { fr: 0, en: 0 }, souris: 0, titre: '', pret: false };
 
   // Demande au script de la page de garder le son en mémoire dès maintenant (site déjà activé en mode précis)
   const garder = () => { try { window.postMessage({ __soustitres: 'garder' }, '*'); } catch (e) { /* rien */ } };
@@ -43,9 +61,12 @@
   }
 
   async function chargerReglages() {
+    await verificationEcoute;
     try {
       if (!siteConnu) { const r = await versFond({ type: 'site?' }); if (r && r.site) site = r.site; siteConnu = true; }
-      const d = await chrome.storage.local.get(['sites', 'defauts', 'cleGroq', 'auto']);
+      const d = await chrome.storage.local.get(['sites', 'defauts', 'cleGroq', 'auto', 'cleOpenSubtitles', 'osDureeMin']);
+      cleOS = !!String(d.cleOpenSubtitles || '').trim();
+      if (+d.osDureeMin >= 0) osDureeMin = +d.osDureeMin;   // réglable pour les tests (vidéos courtes)
       const duSite = { ...((d.sites || {})[site] || {}) };
       // Réglages de la version 0.1 : « actif: false » y voulait dire « pas encore allumé »,
       // pas « éteint par la personne » ; seul un choix fait avec la 0.2 (v: 2) empêche de partir tout seul.
@@ -59,6 +80,7 @@
     chrome.storage.onChanged.addListener((ch, zone) => {
       if (zone !== 'local') return;
       if (ch.cleGroq) cleGroq = !!String(ch.cleGroq.newValue || '').trim();
+      if (ch.cleOpenSubtitles) cleOS = !!String(ch.cleOpenSubtitles.newValue || '').trim();
       if (ch.auto) autoGlobal = ch.auto.newValue !== false;
     });
   } catch (e) { /* extension rechargée */ }
@@ -373,7 +395,8 @@
       video: v ? { largeur: Math.round(r.width), hauteur: Math.round(r.height), lecture: !v.paused, protege: !!v.mediaKeys, temps: +v.currentTime.toFixed(1) } : null,
       reglages: { ...reglages }, mode: C.mode, message: C.message, ton: C.ton, cle: cleGroq,
       langueFilm: langueDuFilm(), langueAuto: !(reglages.langueFilm === 'fr' || reglages.langueFilm === 'en'), auto: autoGlobal, ecouteGratuite: ecouteGratuitePossible,
-      fichier: C.fichier ? { nom: C.fichier.nom, repliques: C.fichier.repliques.taille, recalage: C.recalage ? C.recalage.etat : null } : null,
+      fichier: C.fichier ? { nom: C.fichier.nom, repliques: C.fichier.repliques.taille, recalage: C.recalage ? C.recalage.etat : null, ...(C.fichier.trouve ? { trouve: true } : {}) } : null,
+      cleOS, recherche: C.recherche ? { etat: C.recherche.etat, titre: C.recherche.titre.titre, essais: C.recherche.essais } : null,
       ia: { repliques: C.ia.taille, avance: C.pre ? +C.pre.avance().toFixed(1) : null },
     };
   }
@@ -443,6 +466,7 @@
       const rec = this.rec = new this.SR();
       rec.lang = STP.codeReconnaissance(this.de);
       rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+      if (reconnaissanceLocale && 'processLocally' in rec) rec.processLocally = true;   // Firefox : sur l'ordinateur
       rec.onresult = (e) => this.resultat(e);
       rec.onerror = (e) => this.erreur(e);
       rec.onend = () => { if (this.rec === rec) this.rec = null; if (this.actif) setTimeout(() => this.lancer(), this.erreurs > 2 ? 2500 : 200); };
@@ -826,9 +850,13 @@
   // joue. Le calcul est dans lib/recalage.js. La personne qui recale à la main garde la main.
   class Recalage {
     constructor(video, fichier) {
-      this.video = video; this.fichier = fichier; this.voix = new STP.Voix();
+      // La voix appartient à la vidéo, pas au fichier : un fichier trouvé qui remplace un candidat écarté reprend la
+      // voix déjà entendue (le lecteur a souvent tout chargé : il n'en viendrait plus de nouvelle)
+      const r = fichier.trouve;
+      this.video = video; this.fichier = fichier; this.voix = r && r.voix && r.videoVoix === video ? r.voix : new STP.Voix();
       this.etat = 'ecoute';   // ecoute → cale ; impossible ; manuel (la personne a recalé elle-même)
       this.source = null; this.dernierAjout = 0; this.essais = 0; this.dernier = null; this.arrete = false;
+      this.vus = 0; this.dernierSon = Date.now();   // quand le dernier son nouveau est arrivé (fichier trouvé : voir verifierTrouve)
     }
     async demarrer() {
       const pre = this.pre = new PreEcoute(this.video, {
@@ -871,15 +899,25 @@
       flux.addEventListener('addtrack', brancher);
     }
     impossible() { if (this.etat === 'ecoute') { this.etat = 'impossible'; rapporter(); } }
+    // Fichier trouvé sur OpenSubtitles qui ne se cale pas : ce n'est pas le bon, on passe au suivant. Jugé après 90 s
+    // de voix (ou presque tout le son d'une vidéo plus courte), ou dès 40 s quand plus aucun son n'arrive depuis 8 s :
+    // la pré-écoute livre souvent d'un coup tout ce que le lecteur a chargé (défaut vu le 25 nov. : avec 50 s de son
+    // et rien de plus, le mauvais fichier restait affiché).
+    verifierTrouve() {
+      const d = this.video.duration, plein = 100 * Math.min(90, isFinite(d) && d > 0 ? 0.8 * d : 90);
+      const tari = this.voix.ajouts >= 4000 && Date.now() - this.dernierSon > 8000;
+      if (this.fichier.trouve && this.etat === 'ecoute' && this.dernier && !this.dernier.ok && (this.voix.ajouts >= plein || tari)) ecarterFichierTrouve(this.fichier);
+    }
     essayer() {
       if (this.arrete || this.etat === 'impossible') return;
-      if (this.voix.ajouts - this.dernierAjout < 150) return;   // au moins 1,5 s de son nouveau
+      if (this.voix.ajouts !== this.vus) { this.vus = this.voix.ajouts; this.dernierSon = Date.now(); }
+      if (this.voix.ajouts - this.dernierAjout < 150) { this.verifierTrouve(); return; }   // au moins 1,5 s de son nouveau
       this.dernierAjout = this.voix.ajouts;
       const t = this.video.currentTime;
       this.voix.oublierAvant(t - 300);
       this.essais++;
       const r = this.dernier = STP.aligner(this.voix, this.fichier.repliques.liste, { de: t - 240, detail: true });
-      if (!r.ok) return;
+      if (!r.ok) { this.verifierTrouve(); return; }
       const b = +reglages.decalage || 0, a = this.fichier.echelle || 1;
       // Une fois calé, on ne bouge plus que pour un vrai saut (passage coupé, publicité insérée)
       const seuil = this.etat === 'cale' ? 0.4 : 0.1;
@@ -955,19 +993,83 @@
     lancerEcouteGratuite(message);
   }
 
+  // ---------- Trouver le fichier tout seul (OpenSubtitles) ----------
+  // Demande du 25 nov. : « trouver le .srt tout seul ». D'après le titre de la page, pour une vidéo longue (film,
+  // épisode). Le recalage sur la voix dit si c'est le bon : sinon le suivant (trois au plus), puis l'IA prend le relais.
+  // État de la recherche : cherche → trouve | ecarte (on passe au suivant) | rien | aucun-bon | quota | cle | reseau
+  const OS_ESSAIS = 3;
+  async function chercherFichier(v, jeton) {
+    if (!(isFinite(v.duration) && v.duration >= osDureeMin)) return false;   // direct (durée infinie) ou vidéo courte
+    let page = document.title;
+    if (enCadre) { const r = await versFond({ type: 'titre?' }); if (r && r.titre) page = r.titre; }
+    const t = STP.titreVideo(page);
+    if (!t || jeton !== C.jeton) return false;
+    const cle = [t.titre, t.annee, t.saison, t.episode, reglages.langueSous, v.currentSrc].join('|');
+    let r = C.recherche;
+    if (!r || r.cle !== cle) {
+      r = C.recherche = { cle, titre: t, langue: reglages.langueSous, src: v.currentSrc, candidats: [], essais: 0, etat: 'cherche' };
+      etat('info', 'Recherche des sous-titres de « ' + t.titre + ' »…');
+      r.reponse = versFond({ type: 'chercher-st', titre: t.titre, annee: t.annee, saison: t.saison, episode: t.episode, langue: reglages.langueSous })
+        .then((rep) => {
+          if (!rep || !rep.ok) r.etat = (rep && rep.code) || 'reseau';
+          else if (!rep.candidats.length) r.etat = 'rien';
+          else r.candidats = rep.candidats;
+        });
+    }
+    // Un second démarrage pendant la recherche (deux « playing » rapprochés) attend la même réponse : sans cela, il
+    // concluait « rien trouvé » faute de candidats encore arrivés (défaut vu le 25 nov., 2 fois sur 14)
+    await r.reponse;
+    if (C.recherche !== r || jeton !== C.jeton) return false;
+    return essayerCandidat(r, jeton);
+  }
+  async function essayerCandidat(r, jeton) {
+    while (r.candidats.length && r.essais < OS_ESSAIS && (r.etat === 'cherche' || r.etat === 'ecarte')) {
+      const c = r.candidats.shift();
+      r.essais++;
+      const d = await versFond({ type: 'telecharger-st', id: c.id });
+      if (jeton !== C.jeton || C.recherche !== r) return false;
+      if (!d || !d.ok) { if (d && (d.code === 'quota' || d.code === 'cle')) { r.etat = d.code; break; } continue; }
+      const liste = STP.lireSousTitres(d.texte);
+      if (!liste.length) continue;
+      r.etat = 'trouve';
+      C.fichier = { nom: c.nom, repliques: new STP.Repliques(liste), trouve: r };
+      reglages = { ...reglages, decalage: 0 };   // la source reste « auto » : le site ne retient pas ce fichier
+      demarrer();
+      return true;
+    }
+    if (r.etat === 'cherche' || r.etat === 'ecarte') r.etat = r.essais ? 'aucun-bon' : 'rien';
+    return false;
+  }
+  // Appelé par le recalage : ce fichier ne se cale pas sur la voix
+  function ecarterFichierTrouve(f) {
+    if (C.fichier !== f) return;
+    if (C.recalage && C.recalage.fichier === f) { f.trouve.voix = C.recalage.voix; f.trouve.videoVoix = C.recalage.video; }
+    arreterRecalage();
+    C.fichier = null;
+    reglages.decalage = 0;
+    f.trouve.etat = 'ecarte';
+    etat('info', 'Ce fichier ne correspond pas à la vidéo : essai du suivant…');
+    demarrer();
+  }
+
   async function demarrer() {
+    if (!C.pret) await chargement;   // réglages et vérification de l'écoute d'abord
     const v = C.video || surVideo(true);
     if (!v) return;
     const jeton = ++C.jeton;
     assurerAffichage();
     C.dernierTexte = null;
     arreterLive();
+    // Un fichier trouvé tout seul vaut pour sa vidéo et sa langue ; une autre vidéo (épisode suivant) en cherche un autre
+    if (C.fichier && C.fichier.trouve && (C.fichier.trouve.src !== v.currentSrc || C.fichier.trouve.langue !== reglages.langueSous)) { arreterRecalage(); C.fichier = null; }
+    if (reglages.source === 'auto' && !C.fichier && cleOS && await chercherFichier(v, jeton)) return;
+    if (jeton !== C.jeton) return;
     const veutFichier = reglages.source === 'fichier' || (reglages.source === 'auto' && C.fichier);
     if (veutFichier) {
       arreterPre();
       C.mode = 'fichier';
       lancerBoucle();
-      if (C.fichier) { etat('ok', 'Fichier : ' + C.fichier.nom + ' (' + C.fichier.repliques.taille + ' répliques)'); lancerRecalage(v); }
+      if (C.fichier) { etat('ok', (C.fichier.trouve ? 'Trouvé sur OpenSubtitles : ' : 'Fichier : ') + C.fichier.nom + ' (' + C.fichier.repliques.taille + ' répliques)'); lancerRecalage(v); }
       else etat('info', 'Dépose un fichier .srt ou .vtt sur la vidéo, ou choisis-le dans le panneau.');
       return;
     }
@@ -1118,7 +1220,7 @@
   // (vidéo retirée puis remise par le lecteur, comme YouTube entre deux vidéos) ne compte pas.
   // (Sans écoute gratuite, comme dans Firefox, il faut une clé Groq ou un fichier pour avoir quelque chose à montrer.)
   function peutDemarrerSeul(v) {
-    return C.mode === 'arret' && !C.eteint && v && v === C.video && !v.paused && demarrageAuto(v) && (ecouteGratuitePossible || cleGroq || !!C.fichier);
+    return C.pret && C.mode === 'arret' && !C.eteint && v && v === C.video && !v.paused && demarrageAuto(v) && (ecouteGratuitePossible || cleGroq || cleOS || !!C.fichier);
   }
   document.addEventListener('playing', (e) => {
     if (!(e.target instanceof HTMLVideoElement)) return;
@@ -1164,6 +1266,8 @@
       switch (msg.type) {
         case 'etat?':
           if (!surVideo(true)) return;
+          // Réglages et vérification de l'écoute (Firefox) pas encore finis : on répond une fois qu'ils le sont
+          if (!C.pret) { chargement.then(() => { rapporter(true); repondre(etatPublic()); }); return true; }
           rapporter(true);
           repondre(etatPublic());
           return;
@@ -1201,6 +1305,7 @@
             langueFilm: langueDuFilm(), reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
             zoneBas: C.affichage ? C.affichage.zone.style.paddingBottom : null, styleBoite: C.affichage ? C.affichage.boite.className : null,
             ponctuation: C.live ? { ...C.live.ponctuation } : null,
+            ecoute: { firefox, possible: ecouteGratuitePossible, locale: reconnaissanceLocale, verif: C.verifEcoute || null },
             recalage: C.recalage ? C.recalage.debogage() : null, decalage: +reglages.decalage || 0, echelle: C.fichier ? (C.fichier.echelle || 1) : 1,
           });
           return;
@@ -1209,7 +1314,8 @@
     });
   } catch (e) { /* extension rechargée */ }
 
-  chargerReglages().then(() => {
+  const chargement = chargerReglages().then(() => {
+    C.pret = true;   // avant : ni départ tout seul, ni état annoncé (voir peutDemarrerSeul et « etat? »)
     // Mode précis prévu sur ce site : demander tout de suite au script de la page de garder le son en mémoire
     if ((reglages.moteur === 'precis' || !ecouteGratuitePossible) && cleGroq && reglages.actif !== false && (reglages.actif === true || autoGlobal)) garder();
     C.titre = document.title;

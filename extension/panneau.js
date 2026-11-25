@@ -7,6 +7,17 @@
   const params = new URLSearchParams(location.search);
   let ongletId = null, cible = null, reglages = { ...DEFAUTS }, cle = '', auto = true;
   let montrerCle = false, dispoTraduction = null, lu = false, pageInterdite = false;
+  let cleOs = '', montrerCleOs = false;
+  // Ce que la recherche sur OpenSubtitles a donné (voir contenu.js, chercherFichier)
+  const NOTES_OS = {
+    cherche: 'Recherche des sous-titres sur OpenSubtitles…',
+    ecarte: 'Ce fichier ne correspondait pas à la vidéo : essai du suivant…',
+    rien: 'Aucun sous-titre trouvé sur OpenSubtitles pour cette vidéo.',
+    'aucun-bon': 'Aucun fichier d’OpenSubtitles ne se cale sur cette vidéo.',
+    quota: 'Limite de téléchargements OpenSubtitles atteinte pour aujourd’hui.',
+    cle: 'Clé OpenSubtitles refusée : change-la dans les réglages fins.',
+    reseau: 'OpenSubtitles est injoignable pour l’instant.',
+  };
 
   const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const virgule = (n) => String((Math.round(n * 10) / 10).toFixed(1)).replace('.', ',');
@@ -116,6 +127,14 @@
     const nom = NOMS_LANGUES[langueEffective()] || langueEffective();
     $('#langue-film').textContent = 'Le film parle ' + nom + (cible.langueAuto !== false && reglages.langueFilm === 'auto' ? ', reconnu tout seul.' : '.');
     $('#bloc-cle').hidden = fichier || !(montrerCle || ((reglages.moteur === 'precis' || sansEcoute) && !cle));
+    // OpenSubtitles : le fichier trouvé tout seul, ou ce que la recherche a donné
+    const trouve = cible.fichier && cible.fichier.trouve, rech = cible.recherche;
+    const noteOs = trouve ? 'Trouvé sur OpenSubtitles : ' + cible.fichier.nom + (RECALAGE[cible.fichier.recalage] || '')
+      : rech && rech.etat !== 'trouve' ? (NOTES_OS[rech.etat] || 'OpenSubtitles ne répond pas (' + rech.etat + ').') : '';
+    $('#note-os').hidden = fichier || !noteOs;
+    $('#note-os').textContent = noteOs;
+    $('#bloc-os').hidden = !!cleOs && !montrerCleOs;
+    $('#changer-cle-os').hidden = !cleOs || montrerCleOs;
     $('#bloc-traduction').hidden = !(dispoTraduction === 'downloadable' || dispoTraduction === 'downloading' || $('#etat-traduction').textContent);
     const dec = +reglages.decalage || 0;
     $('#decalage').textContent = (dec > 0.04 ? '+' : dec < -0.04 ? '−' : '') + virgule(Math.abs(dec)) + ' s';
@@ -165,12 +184,14 @@
 
   async function init() {
     ongletId = params.has('onglet') ? +params.get('onglet') : ((await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0] || {}).id;
-    const d = await chrome.storage.local.get(['cleGroq', 'auto']);
+    const d = await chrome.storage.local.get(['cleGroq', 'auto', 'cleOpenSubtitles']);
     cle = String(d.cleGroq || '').trim();
+    cleOs = String(d.cleOpenSubtitles || '').trim();
     auto = d.auto !== false;
     chrome.storage.onChanged.addListener((ch, zone) => {
       if (zone === 'session' && ch['onglet-' + ongletId]) lireEtat();
       if (zone === 'local' && ch.cleGroq) { cle = String(ch.cleGroq.newValue || '').trim(); rendre(); }
+      if (zone === 'local' && ch.cleOpenSubtitles) { cleOs = String(ch.cleOpenSubtitles.newValue || '').trim(); rendre(); }
     });
     if (!(await sonder())) {
       // Onglet ouvert avant l'installation ou la mise à jour de l'extension : Chrome n'y a pas mis nos scripts.
@@ -266,6 +287,19 @@
     rendre();
     if (allume()) await envoyer({ type: 'appliquer', reglages, relancer: true });
   });
+  $('#enregistrer-cle-os').addEventListener('click', async () => {
+    const valeur = $('#cle-os').value.trim(), etatCle = $('#etat-cle-os');
+    if (!valeur) { etatCle.textContent = 'Colle ta clé d’API OpenSubtitles.'; return; }
+    etatCle.textContent = 'Vérification…';
+    const r = await chrome.runtime.sendMessage({ type: 'tester-cle-os', cle: valeur });
+    if (!r || !r.ok) { etatCle.textContent = (r && r.erreur) || 'Clé refusée.'; return; }
+    await chrome.storage.local.set({ cleOpenSubtitles: valeur });
+    cleOs = valeur; montrerCleOs = false; $('#cle-os').value = '';
+    etatCle.textContent = 'Clé enregistrée : les sous-titres des films et épisodes seront cherchés tout seuls.';
+    rendre();
+    if (allume()) await envoyer({ type: 'appliquer', reglages, relancer: true });
+  });
+  $('#changer-cle-os').addEventListener('click', () => { montrerCleOs = true; rendre(); $('#cle-os').focus(); });
   $('#changer-cle').addEventListener('click', () => { montrerCle = true; if (reglages.source === 'fichier') reglages.source = 'ia'; rendre(); $('#cle').focus(); });
 
   $('#preparer-traduction').addEventListener('click', async () => {

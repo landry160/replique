@@ -34,7 +34,9 @@ export async function lancerFirefox(prefsEnPlus = {}) {
   };
   writeFileSync(join(profil, 'user.js'), Object.entries(prefs).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
   const port = prochainPort++;
-  const proc = spawn(FIREFOX, ['--headless', '--no-remote', '--profile', profil, '--remote-debugging-port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] });
+  // Depuis Firefox 162, le pilotage à distance n'ouvre plus les pages d'une extension (moz-extension://), sauf avec
+  // l'« accès système » des outils de test (variable d'environnement, pour ce Firefox de test seulement)
+  const proc = spawn(FIREFOX, ['--headless', '--no-remote', '--profile', profil, '--remote-debugging-port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
   const adresse = await new Promise((ok, ko) => {
     let lu = '';
     const lire = (d) => { lu += d; const m = /WebDriver BiDi listening on (ws:\/\/\S+)/.exec(lu); if (m) ok(m[1]); };

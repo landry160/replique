@@ -23,7 +23,8 @@ export function manifesteFirefox(m) {
   delete f.minimum_chrome_version;
   // Déclaration de collecte exigée par Mozilla : quand l'IA écoute, le son de la vidéo (contenu du site) part chez Groq.
   // Firefox la montre à l'installation ; sans elle, pas de signature.
-  f.browser_specific_settings = { gecko: { id: ID_FIREFOX, strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } } };
+  // Android : la déclaration de collecte n'y existe que depuis 142 (avertissement de Mozilla à la 0.5.1)
+  f.browser_specific_settings = { gecko: { id: ID_FIREFOX, strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } }, gecko_android: { strict_min_version: '142.0' } };
   return f;
 }
 
@@ -35,9 +36,15 @@ const commun = (version) => `RACCOURCIS CLAVIER
 UN FICHIER DE SOUS-TITRES ?
   Glisse-le sur la vidéo. S'il est décalé, il se recale tout seul sur la voix (en quelques secondes).
 
+TROUVER LES SOUS-TITRES D'UN FILM TOUT SEUL (facultatif)
+  Avec une clé OpenSubtitles gratuite (https://www.opensubtitles.com/consumers), à coller dans le panneau
+  (Réglages fins), Réplique cherche le fichier d'un film ou d'un épisode d'après le titre de la page, puis le
+  recale sur la voix. S'il ne correspond pas, il essaie le suivant, puis l'IA prend le relais.
+
 VIE PRIVÉE
   Rien n'est gardé, ni vidéo ni texte. Quand l'IA écoute, le son part chez Google (écoute gratuite de Chrome)
-  ou chez Groq (mode précis, avec ta clé). Un fichier .srt, lui, ne quitte pas l'ordinateur.
+  ou chez Groq (mode précis, avec ta clé). Avec une clé OpenSubtitles, le titre de la vidéo part chez
+  OpenSubtitles pour trouver ses sous-titres. Un fichier .srt, lui, ne quitte pas l'ordinateur.
 
 Ne marche pas sur Netflix, Disney+ ni Prime Video (son protégé), sauf avec un fichier .srt.
 Réplique ${version}
@@ -93,7 +100,8 @@ La première fois, autorise Réplique sur tous les sites si Firefox le demande (
 → Permissions) : il en a besoin pour trouver la vidéo et y poser les sous-titres.
 
 À l'installation, Firefox indique que Réplique transmet du « contenu de site web » : c'est le son de la
-vidéo, envoyé à Groq seulement quand l'IA écoute avec ta clé. Rien d'autre ne sort, et rien n'est gardé.
+vidéo, envoyé à Groq seulement quand l'IA écoute avec ta clé ; et, avec une clé OpenSubtitles, le titre de la vidéo,
+pour trouver ses sous-titres. Rien d'autre ne sort, et rien n'est gardé.
 
 C'est tout. L'icône ouvre le panneau : langue des sous-titres, fichier .srt ou .vtt, clé Groq, réglages fins.
 

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Réplique",
   "short_name": "Réplique",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Des sous-titres français ou anglais, calés sur la voix, sur n'importe quelle vidéo : depuis un fichier .srt ou .vtt, ou par l'IA qui écoute le film.",
   "minimum_chrome_version": "135",
   "icons": {

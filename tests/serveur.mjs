@@ -151,6 +151,34 @@ async function fausseApi(req, res, chemin) {
   json(res, 404, { error: { message: 'Route inconnue' } });
 }
 
+// Faux OpenSubtitles (API REST v1) : le test pose les candidats (POST /__opensubtitles), la fausse API les sert.
+// Comme le vrai : sans « Api-Key », 403 ; quota épuisé, 406 au téléchargement.
+let os = { candidats: [], quota: false };
+async function fauxOpenSubtitles(req, res, url, chemin) {
+  const cle = req.headers['api-key'] || '';
+  if (chemin === '/opensubtitles/api/v1/subtitles' && req.method === 'GET') {
+    journal.push({ type: 'os-recherche', quand: Date.now(), requete: url.search.slice(1), cle: !!cle, agent: req.headers['x-user-agent'] || '' });
+    if (!cle) { json(res, 403, { message: 'You cannot consume this service' }); return; }
+    if (os.delai) await new Promise((ok) => setTimeout(ok, os.delai));   // recherche lente : pour poser une course
+    json(res, 200, { total_count: os.candidats.length, data: os.candidats.map((c) => ({ id: String(c.id), type: 'subtitle', attributes: {
+      language: c.langue || 'fr', download_count: c.telechargements || 0, hearing_impaired: !!c.malentendants, ai_translated: !!c.ia, machine_translated: false,
+      release: c.nom, files: [{ file_id: c.id, file_name: c.nom + '.srt' }] } })) });
+    return;
+  }
+  if (chemin === '/opensubtitles/api/v1/download' && req.method === 'POST') {
+    const corps = JSON.parse((await lireCorps(req)).toString() || '{}');
+    journal.push({ type: 'os-telechargement', quand: Date.now(), id: corps.file_id, cle: !!cle });
+    if (!cle) { json(res, 403, { message: 'You cannot consume this service' }); return; }
+    if (os.quota) { json(res, 406, { message: 'You have downloaded your allowed 5 subtitles for 24h' }); return; }
+    json(res, 200, { link: 'http://127.0.0.1:' + PORT + '/opensubtitles/fichier/' + corps.file_id, file_name: corps.file_id + '.srt', remaining: 4 });
+    return;
+  }
+  const m = /^\/opensubtitles\/fichier\/(\d+)$/.exec(chemin);
+  const c = m && os.candidats.find((x) => String(x.id) === m[1]);
+  if (c) { res.writeHead(200, { 'Content-Type': 'application/x-subrip' }).end(c.texte); return; }
+  json(res, 404, { message: 'introuvable' });
+}
+
 export function demarrer(port = PORT) {
   const serveur = http.createServer(async (req, res) => {
     try {
@@ -159,6 +187,8 @@ export function demarrer(port = PORT) {
       if (chemin === '/__sante') { res.writeHead(200).end('ok'); return; }
       if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; } json(res, 200, copie); return; }
       if (/^\/groq(-nn|-en)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
+      if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
+      if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
       // Le lecteur de test, servi avec les règles d'écriture strictes de YouTube (Trusted Types)
       if (chemin === '/pages/video-tt.html') { servirFichier(req, res, join(ici, 'pages', 'video.html'), { 'Content-Security-Policy': "require-trusted-types-for 'script'" }); return; }
       if (FICHIERS[chemin]) { servirFichier(req, res, FICHIERS[chemin]); return; }

@@ -61,7 +61,7 @@ test('Firefox : le paquet .xpi s’installe ; un fichier .srt s’affiche au bon
   await avecFirefox(async (ff) => {
     const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm');
     const etat = await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
-    expect(etat.ecouteGratuite).toBe(false);   // Firefox n'a pas (encore) de reconnaissance vocale pour les pages
+    expect(etat.ecouteGratuite).toBe(false);   // Firefox 162 : reconnaissance sur l'ordinateur, mais aucune langue téléchargée
     const r = await envoyer(ff, '/pages/video.html', { type: 'fichier', nom: 'film.srt', texte: SRT });
     expect(r.mode).toBe('fichier');
     await allerA(ff, video, 5.6);
@@ -169,4 +169,23 @@ test('Firefox : lecteur intégré d’un autre site : réglages rangés sous le 
     const d = await ff.attendre(() => envoyer(ff, '/pages/cadre.html', { type: 'debogage' }, 'localhost:4791/pages/video.html'), { message: 'débogage du cadre' });
     expect(d.decalage).toBeCloseTo(0.1, 5);
   }, { 'dom.location.ancestorOrigins.enabled': false });
+});
+
+// Demande du 25 nov. : « trouver le .srt tout seul », dans Firefox aussi (son navigateur) : sans clé Groq ni fichier
+// déposé, la clé OpenSubtitles suffit pour avoir des sous-titres, recalés sur la voix.
+test('Firefox : avec une clé OpenSubtitles, le fichier du film est trouvé tout seul et recalé sur la voix', async () => {
+  await fetch(BASE + '/__opensubtitles', { method: 'POST', body: JSON.stringify({ candidats: [{ id: 12, nom: 'Mon.Film.2019.FR', texte: enRetard, telechargements: 500 }] }) });
+  await avecFirefox(async (ff) => {
+    await reglerStockage(ff, { cleOpenSubtitles: 'os_test', apiOpenSubtitles: BASE + '/opensubtitles/api/v1', osDureeMin: 0, defauts: { langueSous: 'fr' } });
+    const video = await ff.onglet(BASE + '/pages/webm.html');
+    await ff.attendre(() => ff.executer(video, () => !!(window.__lecteur && window.__lecteur.fini)), { message: 'lecteur prêt' });
+    await ff.attendre(() => envoyer(ff, '/pages/webm.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    // Un film, avec le son : Réplique s'allume seul, cherche, et recale
+    await ff.executer(video, () => { document.title = 'Mon Film (2019) - Regarder en VF | Lecteur'; const v = document.querySelector('video'); v.muted = false; return v.play().then(() => true); });
+    const e = await ff.attendre(async () => { const x = await envoyer(ff, '/pages/webm.html', { type: 'etat?' }); return x && x.fichier && x.fichier.recalage === 'cale' ? x : null; }, { delai: 40_000, message: 'fichier trouvé et calé' });
+    expect(e.fichier).toMatchObject({ nom: 'Mon.Film.2019.FR', trouve: true });
+    expect(e.recherche).toEqual({ etat: 'trouve', titre: 'Mon Film', essais: 1 });
+    const d = await envoyer(ff, '/pages/webm.html', { type: 'debogage' });
+    expect(Math.abs(d.decalage + 2.4)).toBeLessThanOrEqual(0.05);
+  });
 });
