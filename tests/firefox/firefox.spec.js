@@ -139,9 +139,9 @@ test('Firefox : sans clé ni fichier, rien ne s’allume pour rien ; le panneau 
     const panneau = await ff.onglet(`moz-extension://${UUID}/panneau.html?onglet=${tab}`);
     const vue = await ff.attendre(() => ff.executer(panneau, () => {
       if (document.querySelector('#reglages').hidden) return null;
-      return { moteur: document.querySelector('#choix-moteur').hidden, note: document.querySelector('#note-moteur').textContent, cle: !document.querySelector('#bloc-cle').hidden, titre: document.querySelector('h1').textContent };
+      return { moteur: document.querySelector('#choix-moteur').hidden, note: document.querySelector('#note-moteur').textContent, cle: !document.querySelector('#bloc-cle').hidden, langues: !document.querySelector('#bloc-langues-ff').hidden, titre: document.querySelector('h1').textContent };
     }), { message: 'panneau' });
-    expect(vue).toEqual({ moteur: true, note: 'Ce navigateur n’a pas encore de reconnaissance vocale : l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.', cle: true, titre: 'Réplique' });
+    expect(vue).toEqual({ moteur: true, note: 'Firefox n’a pas encore les langues de sa reconnaissance vocale : télécharge-les ci-dessous, ou l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.', cle: true, langues: true, titre: 'Réplique' });
   });
 });
 
@@ -187,5 +187,70 @@ test('Firefox : avec une clé OpenSubtitles, le fichier du film est trouvé tout
     expect(e.recherche).toEqual({ etat: 'trouve', titre: 'Mon Film', essais: 1 });
     const d = await envoyer(ff, '/pages/webm.html', { type: 'debogage' });
     expect(Math.abs(d.decalage + 2.4)).toBeLessThanOrEqual(0.05);
+  });
+});
+
+// Un vrai clic, comme la personne (Firefox n'accepte de télécharger une langue qu'après un geste de sa part)
+async function cliquer(ff, ctx, sel) {
+  const p = await ff.executer(ctx, (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, sel);
+  await ff.envoyer('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'souris', parameters: { pointerType: 'mouse' }, actions: [
+    { type: 'pointerMove', x: p.x, y: p.y }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+}
+
+// Firefox 162 (vu le 25 nov.) : sa reconnaissance vocale marche sur l'ordinateur, une fois ses langues téléchargées.
+// Le panneau le propose, d'un clic. Le vrai téléchargement passe par Mozilla (plusieurs minutes) : il est remplacé ici,
+// et on vérifie ce qui est demandé à Firefox, et que la demande part bien d'un geste de la personne.
+test('Firefox 162 : le panneau propose de télécharger le français et l’anglais pour l’écoute gratuite, d’un vrai clic', async () => {
+  await avecFirefox(async (ff) => {
+    await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
+    const etat = await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    expect(etat.ecouteGratuite).toBe(false);
+    expect(etat.languesFirefox).toEqual({ 'fr-FR': 'downloadable', 'en-US': 'downloadable' });   // Firefox neuf : aucune langue
+    const tab = await ff.executer(ff.outil, async () => (await browser.tabs.query({})).find((x) => (x.url || '').includes('/pages/video.html')).id);
+    const panneau = await ff.onglet(`moz-extension://${UUID}/panneau.html?onglet=${tab}`);
+    await ff.attendre(() => ff.executer(panneau, () => !document.querySelector('#bloc-langues-ff').hidden), { message: 'carte des langues' });
+    await ff.executer(panneau, () => {
+      window.__demandes = [];
+      window.SpeechRecognition.install = async (o) => { window.__demandes.push({ ...o, geste: navigator.userActivation.isActive }); return true; };
+      return true;
+    });
+    await cliquer(ff, panneau, '#telecharger-langues');
+    const fini = await ff.attendre(() => ff.executer(panneau, () => { const t = document.querySelector('#etat-langues').textContent; return /^Téléchargé|^Langues prêtes|^Échec|^Firefox n/.test(t) ? t : null; }), { message: 'fin du téléchargement' });
+    expect(await ff.executer(panneau, () => window.__demandes)).toEqual([{ langs: ['fr-FR', 'en-US'], processLocally: true, geste: true }]);
+    // Langues remplacées, donc toujours absentes pour la page : elle a revérifié, et le panneau le dit honnêtement
+    expect(fini).toBe('Téléchargé, mais Firefox ne l’annonce pas encore : rouvre ce panneau dans un moment.');
+    // Second clic, Firefox ayant fini (sa réponse est remplacée dans la page) : la page revérifie, l'écoute gratuite est là
+    await ff.executer(ff.outil, async () => {
+      const t = (await browser.tabs.query({})).find((x) => (x.url || '').includes('/pages/video.html'));
+      await browser.scripting.executeScript({ target: { tabId: t.id }, func: () => { window.SpeechRecognition.available = async () => 'available'; } });
+      return true;
+    });
+    await ff.executer(panneau, () => { document.querySelector('#etat-langues').textContent = ''; return true; });
+    await cliquer(ff, panneau, '#telecharger-langues');
+    const pret = await ff.attendre(() => ff.executer(panneau, () => { const t = document.querySelector('#etat-langues').textContent; return /^Téléchargé|^Langues prêtes|^Échec|^Firefox n/.test(t) ? t : null; }), { message: 'langues prêtes' });
+    expect(pret).toBe('Langues prêtes : Firefox écoute maintenant gratuitement, sur ton ordinateur.');
+    const apres = await envoyer(ff, '/pages/video.html', { type: 'etat?' });
+    expect({ gratuite: apres.ecouteGratuite, langues: apres.languesFirefox }).toEqual({ gratuite: true, langues: { 'fr-FR': 'available', 'en-US': 'available' } });
+  });
+});
+
+// Firefox 162 : le français est téléchargé, pas l'anglais, et le film parle anglais. Sans garde, la reconnaissance
+// « écouterait » sans rien écrire ; Réplique dit plutôt quelle langue manque, et où la télécharger.
+test('Firefox 162 : film dans une langue pas encore téléchargée : Réplique dit laquelle, au lieu d’écouter pour rien', async () => {
+  await avecFirefox(async (ff) => {
+    const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    // Firefox ayant le français seulement (sa réponse est remplacée dans la page), puis la page revérifie
+    await ff.executer(ff.outil, async () => {
+      const t = (await browser.tabs.query({})).find((x) => (x.url || '').includes('/pages/video.html'));
+      await browser.scripting.executeScript({ target: { tabId: t.id }, func: () => { window.SpeechRecognition.available = async (o) => (o.langs[0] === 'fr-FR' ? 'available' : 'downloadable'); } });
+      return true;
+    });
+    const e = await envoyer(ff, '/pages/video.html', { type: 'reverifier-ecoute' });
+    expect({ gratuite: e.ecouteGratuite, langues: e.languesFirefox }).toEqual({ gratuite: true, langues: { 'fr-FR': 'available', 'en-US': 'downloadable' } });
+    await ff.executer(video, () => document.querySelector('video').play().then(() => true));
+    await envoyer(ff, '/pages/video.html', { type: 'appliquer', reglages: { actif: true, source: 'ia', langueFilm: 'en', langueSous: 'en' } });
+    const msg = await ff.attendre(async () => { const x = await envoyer(ff, '/pages/video.html', { type: 'etat?' }); return x && x.ton === 'alerte' ? x.message : null; }, { delai: 15_000, message: 'alerte de langue' });
+    expect(msg).toBe('Firefox n’a pas encore téléchargé la langue de ce film (anglais) : télécharge-la depuis le panneau.');
   });
 });

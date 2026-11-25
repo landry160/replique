@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const $ = (s) => document.querySelector(s);
-  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature' };
+  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature', deuxLangues: false };
   const NOMS_LANGUES = { fr: 'français', en: 'anglais' };
   const params = new URLSearchParams(location.search);
   let ongletId = null, cible = null, reglages = { ...DEFAUTS }, cle = '', auto = true;
@@ -43,7 +43,7 @@
     sites[site] = choix;
     await chrome.storage.local.set({
       sites,
-      defauts: { langueSous: choix.langueSous, langueFilm: choix.langueFilm, moteur: choix.moteur, taille: choix.taille, style: choix.style },
+      defauts: { langueSous: choix.langueSous, langueFilm: choix.langueFilm, moteur: choix.moteur, taille: choix.taille, style: choix.style, deuxLangues: !!choix.deuxLangues },
     });
   }
 
@@ -90,6 +90,7 @@
     const ligne = $('#ligne-video'), texte = $('#texte-video'), inter = $('#interrupteur');
     ligne.classList.remove('trouvee', 'protegee');
     $('#auto').setAttribute('aria-checked', String(auto));
+    $('#deux-langues').setAttribute('aria-checked', String(!!reglages.deuxLangues));
     if (!cible) {
       texte.textContent = pageInterdite ? 'Page fermée aux extensions' : 'Aucune vidéo';
       $('#vide-titre').textContent = pageInterdite ? 'Chrome ne laisse pas les extensions agir sur cette page.' : 'Aucune vidéo trouvée sur cette page.';
@@ -116,23 +117,31 @@
     $('#bloc-fichier').hidden = !fichier;
     const RECALAGE = { ecoute: ' · calage sur la voix…', cale: ' · calé sur la voix', manuel: ' · recalé à la main' };
     $('#nom-fichier').textContent = cible.fichier
-      ? 'Fichier chargé : ' + cible.fichier.nom + ' (' + cible.fichier.repliques + ' répliques)' + (RECALAGE[cible.fichier.recalage] || '')
+      ? (cible.fichier.souvenir ? 'Retrouvé (déjà vu) : ' : 'Fichier chargé : ') + cible.fichier.nom + ' (' + cible.fichier.repliques + ' répliques)' + (RECALAGE[cible.fichier.recalage] || '')
       : 'Ou dépose-le directement sur la vidéo.';
     // Sans reconnaissance vocale (Firefox) : pas de choix de moteur, l'IA écoute avec la clé Groq
     const sansEcoute = cible.ecouteGratuite === false;
     $('#choix-moteur').hidden = sansEcoute;
+    // Firefox 162 : sa reconnaissance existe, il lui manque les langues (à télécharger d'un clic, ici)
+    const langues = cible.languesFirefox, manquantes = langues ? Object.keys(langues).filter((l) => langues[l] === 'downloadable' || langues[l] === 'downloading') : [];
+    $('#bloc-langues-ff').hidden = fichier || !manquantes.length;
     $('#note-moteur').textContent = sansEcoute
-      ? 'Ce navigateur n’a pas encore de reconnaissance vocale : l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.'
+      ? (manquantes.length
+        ? 'Firefox n’a pas encore les langues de sa reconnaissance vocale : télécharge-les ci-dessous, ou l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.'
+        : 'Ce navigateur n’a pas encore de reconnaissance vocale : l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.')
       : NOTES_MOTEUR[reglages.moteur] || '';
     const nom = NOMS_LANGUES[langueEffective()] || langueEffective();
     $('#langue-film').textContent = 'Le film parle ' + nom + (cible.langueAuto !== false && reglages.langueFilm === 'auto' ? ', reconnu tout seul.' : '.');
     $('#bloc-cle').hidden = fichier || !(montrerCle || ((reglages.moteur === 'precis' || sansEcoute) && !cle));
     // OpenSubtitles : le fichier trouvé tout seul, ou ce que la recherche a donné
     const trouve = cible.fichier && cible.fichier.trouve, rech = cible.recherche;
-    const noteOs = trouve ? 'Trouvé sur OpenSubtitles : ' + cible.fichier.nom + (RECALAGE[cible.fichier.recalage] || '')
+    const noteOs = cible.fichier && cible.fichier.souvenir ? 'Retrouvé (déjà vu) : ' + cible.fichier.nom + (RECALAGE[cible.fichier.recalage] || '')
+      : trouve ? 'Trouvé sur OpenSubtitles : ' + cible.fichier.nom + (RECALAGE[cible.fichier.recalage] || '')
       : rech && rech.etat !== 'trouve' ? (NOTES_OS[rech.etat] || 'OpenSubtitles ne répond pas (' + rech.etat + ').') : '';
     $('#note-os').hidden = fichier || !noteOs;
     $('#note-os').textContent = noteOs;
+    $('#oublier-film').hidden = !(cible.fichier && cible.fichier.memorise);
+    $('#note-deux').hidden = !(reglages.deuxLangues && cible.mode === 'gratuit');
     $('#bloc-os').hidden = !!cleOs && !montrerCleOs;
     $('#changer-cle-os').hidden = !cleOs || montrerCleOs;
     $('#bloc-traduction').hidden = !(dispoTraduction === 'downloadable' || dispoTraduction === 'downloading' || $('#etat-traduction').textContent);
@@ -227,6 +236,9 @@
   }
   document.querySelectorAll('input[name="taille"]').forEach((el) => el.addEventListener('change', () => changer({ taille: +el.value })));
 
+  // Deux langues à la fois : l'autre langue au-dessus de la réplique (pour qui apprend)
+  $('#deux-langues').addEventListener('click', () => changer({ deuxLangues: !reglages.deuxLangues }));
+
   $('#auto').addEventListener('click', async () => {
     auto = !auto;
     rendre();
@@ -298,6 +310,34 @@
     etatCle.textContent = 'Clé enregistrée : les sous-titres des films et épisodes seront cherchés tout seuls.';
     rendre();
     if (allume()) await envoyer({ type: 'appliquer', reglages, relancer: true });
+  });
+  // Firefox 162 : télécharger les langues de sa reconnaissance vocale (un clic de la personne est obligatoire)
+  $('#telecharger-langues').addEventListener('click', async () => {
+    const etatL = $('#etat-langues'), SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR || typeof SR.install !== 'function') { etatL.textContent = 'Ce Firefox ne permet pas de télécharger sa reconnaissance vocale.'; return; }
+    const langues = (cible && cible.languesFirefox) || {};
+    const manquantes = Object.keys(langues).filter((l) => langues[l] !== 'available');
+    $('#telecharger-langues').disabled = true;
+    etatL.textContent = 'Téléchargement… garde ce panneau ouvert (quelques minutes).';
+    try {
+      const ok = await SR.install({ langs: manquantes, processLocally: true });
+      if (!ok) { etatL.textContent = 'Firefox n’a pas pu télécharger les langues. Réessaie plus tard.'; return; }
+      // La page revérifie : c'est elle qui dira si l'écoute gratuite marche maintenant
+      const r = await envoyer({ type: 'reverifier-ecoute' });
+      etatL.textContent = r && r.ecouteGratuite
+        ? 'Langues prêtes : Firefox écoute maintenant gratuitement, sur ton ordinateur.'
+        : 'Téléchargé, mais Firefox ne l’annonce pas encore : rouvre ce panneau dans un moment.';
+      await lireEtat();
+      if (r && r.ecouteGratuite && allume()) await envoyer({ type: 'appliquer', reglages, relancer: true });
+    } catch (e) {
+      etatL.textContent = 'Échec du téléchargement : ' + (e && e.message ? e.message : e);
+    } finally { $('#telecharger-langues').disabled = false; }
+  });
+  // « Oublier ce film » : ses sous-titres et son décalage ne sont plus gardés
+  $('#oublier-film').addEventListener('click', async () => {
+    await envoyer({ type: 'oublier-film' });
+    await attendre(100);
+    await lireEtat();
   });
   $('#changer-cle-os').addEventListener('click', () => { montrerCleOs = true; rendre(); $('#cle-os').focus(); });
   $('#changer-cle').addEventListener('click', () => { montrerCle = true; if (reglages.source === 'fichier') reglages.source = 'ia'; rendre(); $('#cle').focus(); });

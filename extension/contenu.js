@@ -12,7 +12,7 @@
 
   const F = STP.FREQ;
   // actif : true = allumé par la personne sur ce site, false = éteint par elle, absent = selon « s'active tout seul »
-  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature' };
+  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature', deuxLangues: false };
   const enCadre = window.top !== window;
   // Le site visité (celui de l'onglet), même depuis le cadre d'un lecteur intégré : Chrome le donne (ancestorOrigins) ;
   // Firefox aussi depuis peu (151 l'a ; pas les versions plus anciennes, dès 140) : sinon on le demande au service de
@@ -30,18 +30,24 @@
   // télécharge d'abord. Langue absente, elle accepte le son puis échoue sans un mot (vu le 25 nov. : « L'IA écoute… »
   // et rien d'autre). Donc, dans Firefox : écoute gratuite seulement si une langue est installée, et alors sur
   // l'ordinateur ; sinon, comme avant (clé Groq, OpenSubtitles ou fichier).
+  // Les langues se téléchargent depuis le panneau (un clic de la personne : Firefox l'exige) ; on revérifie ensuite.
   const firefox = /\bFirefox\//.test(navigator.userAgent);
   let reconnaissanceLocale = false;
-  const verificationEcoute = (async () => {
+  let languesFirefox = null;   // Firefox : { 'fr-FR': 'available' | 'downloadable' | 'downloading' | 'unavailable', 'en-US': … }
+  async function verifierEcoute() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!firefox || !ecouteGratuitePossible) return;
+    const base = typeof SR === 'function' && typeof HTMLMediaElement.prototype.captureStream === 'function';
+    if (!firefox || !base) return;
     try {
       if (typeof SR.available !== 'function') { ecouteGratuitePossible = false; return; }
-      const etats = await Promise.all(['fr-FR', 'en-US'].map((l) => SR.available({ langs: [l], processLocally: true })));
-      C.verifEcoute = etats;
-      if (etats.includes('available')) reconnaissanceLocale = true; else ecouteGratuitePossible = false;
+      const codes = ['fr-FR', 'en-US'];
+      const etats = await Promise.all(codes.map((l) => SR.available({ langs: [l], processLocally: true })));
+      languesFirefox = Object.fromEntries(codes.map((l, i) => [l, etats[i]]));
+      reconnaissanceLocale = etats.includes('available');
+      ecouteGratuitePossible = reconnaissanceLocale;
     } catch (e) { ecouteGratuitePossible = false; }
-  })();
+  }
+  const verificationEcoute = verifierEcoute();
 
   let reglages = { ...DEFAUTS };
   let cleGroq = false;
@@ -189,6 +195,9 @@
         'background:linear-gradient(180deg,rgba(30,22,17,.7),rgba(16,12,10,.8));border:1px solid rgba(233,163,95,.26);' +
         'box-shadow:0 12px 34px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.07);-webkit-backdrop-filter:blur(14px) saturate(130%);backdrop-filter:blur(14px) saturate(130%)}' +
         '.carte .ligne{display:block;text-shadow:0 1px 2px rgba(0,0,0,.35)}' +
+        // Deux langues à la fois : l'autre langue au-dessus, plus petite et plus douce (la réplique principale reste lisible)
+        '.autre{display:block;font-size:.74em;font-weight:500;color:rgba(247,241,236,.74);letter-spacing:.01em;margin-bottom:.12em}' +
+        '.boite.fond > span.autre,.boite.contour > span.autre{color:#E9E1DA}' +
         '.carte.entree{animation:stp-entree .2s cubic-bezier(.2,.7,.2,1)}' +
         '.mot.nouveau{animation:stp-mot .24s ease-out}' +
         '.suivi .mot{color:rgba(247,241,236,.6);transition:color .14s ease,text-shadow .14s ease}' +
@@ -249,15 +258,17 @@
       if (!this.boite.classList.contains(style)) { this.boite.classList.remove('signature', 'fond', 'contour'); this.boite.classList.add(style); this.aRedessiner = true; }
     }
     // cue : la réplique (pré-écoute), avec l'heure de chaque mot quand on la connaît
-    afficher(texte, langue, cue) {
-      if (this.natif) { this.texteNatif(texte); return; }
+    afficher(texte, langue, cue, autre) {
+      if (this.natif) { this.texteNatif(autre && texte ? autre + '\n' + texte : texte); return; }
       this.boite.lang = langue || '';
       const lignes = STP.couperLignes(texte);
       this.mots = null; this.motCourant = -2;
       this.boite.classList.remove('suivi');
       if (!lignes.length) { this.boite.replaceChildren(); this.derniersMots = []; return; }
+      // Deux langues : la même réplique dans l'autre langue, au-dessus (jamais découpée en mots : le mot allumé reste sur la principale)
+      const ligneAutre = (balise) => { if (!autre) return []; const el = document.createElement(balise); el.className = (balise === 'div' ? 'ligne ' : '') + 'autre'; el.lang = langue === 'fr' ? 'en' : 'fr'; el.textContent = autre; return [el]; };
       if (this.style !== 'signature') {
-        this.boite.replaceChildren(...lignes.map((l) => { const sp = document.createElement('span'); sp.textContent = l; return sp; }));
+        this.boite.replaceChildren(...ligneAutre('span'), ...lignes.map((l) => { const sp = document.createElement('span'); sp.textContent = l; return sp; }));
         this.derniersMots = [];
         return;
       }
@@ -265,6 +276,7 @@
       const carte = document.createElement('div');
       carte.className = 'carte' + (etaitVide ? ' entree' : '');
       const spans = [];
+      carte.append(...ligneAutre('div'));
       for (const l of lignes) {
         const ligne = document.createElement('div');
         ligne.className = 'ligne';
@@ -356,10 +368,10 @@
   // ---------- Ce qui s'affiche à chaque instant ----------
   // Ce qui s'affiche au temps t : { texte, cue } (cue = la réplique de la pré-écoute, avec l'heure de ses mots)
   function texteA(t) {
-    if (C.mode === 'fichier') { const c = C.fichier && C.fichier.repliques.active(t, C.fichier.echelle || 1, +reglages.decalage || 0); return { texte: c ? c.texte : '', cue: null }; }
+    if (C.mode === 'fichier') { const c = C.fichier && C.fichier.repliques.active(t, C.fichier.echelle || 1, +reglages.decalage || 0); return { texte: c ? c.texte : '', cue: null, autre: c ? autreTexte(c, C.fichier) : null }; }
     if (C.mode === 'precis') {
       const c = C.ia.active(t, 1, +reglages.decalage || 0);
-      if (c) return { texte: c.texte, cue: c };
+      if (c) return { texte: c.texte, cue: c, autre: autreTexte(c, null) };
       return { texte: C.secours ? C.secours.texteActuel() : '', cue: null };   // rien de prêt ici : l'écoute en direct prend le relais
     }
     if (C.mode === 'gratuit' && C.live) return { texte: C.live.texteActuel(), cue: null };
@@ -370,12 +382,12 @@
     if (C.mode === 'arret' || !C.video || !C.affichage) return;
     if (!C.video.isConnected) { surVideo(); return; }
     C.affichage.positionner();
-    const t = C.video.currentTime, { texte, cue } = texteA(t);
+    const t = C.video.currentTime, { texte, cue, autre = null } = texteA(t);
     // Redessiner quand le texte change, quand une autre réplique commence (même texte, autres heures de mots),
-    // ou quand le style change
-    if (texte !== C.dernierTexte || cue !== C.derniereCue || C.affichage.aRedessiner) {
-      C.dernierTexte = texte; C.derniereCue = cue; C.affichage.aRedessiner = false;
-      C.affichage.afficher(texte, reglages.langueSous, cue);
+    // quand sa traduction arrive (deux langues), ou quand le style change
+    if (texte !== C.dernierTexte || cue !== C.derniereCue || autre !== C.dernierAutre || C.affichage.aRedessiner) {
+      C.dernierTexte = texte; C.derniereCue = cue; C.dernierAutre = autre; C.affichage.aRedessiner = false;
+      C.affichage.afficher(texte, reglages.langueSous, cue, texte ? autre : null);
     }
     C.affichage.suivreMots(t - (+reglages.decalage || 0));
     C.boucle = requestAnimationFrame(boucle);
@@ -394,8 +406,8 @@
       site, url: location.href.slice(0, 300), cadre: enCadre,
       video: v ? { largeur: Math.round(r.width), hauteur: Math.round(r.height), lecture: !v.paused, protege: !!v.mediaKeys, temps: +v.currentTime.toFixed(1) } : null,
       reglages: { ...reglages }, mode: C.mode, message: C.message, ton: C.ton, cle: cleGroq,
-      langueFilm: langueDuFilm(), langueAuto: !(reglages.langueFilm === 'fr' || reglages.langueFilm === 'en'), auto: autoGlobal, ecouteGratuite: ecouteGratuitePossible,
-      fichier: C.fichier ? { nom: C.fichier.nom, repliques: C.fichier.repliques.taille, recalage: C.recalage ? C.recalage.etat : null, ...(C.fichier.trouve ? { trouve: true } : {}) } : null,
+      langueFilm: langueDuFilm(), langueAuto: !(reglages.langueFilm === 'fr' || reglages.langueFilm === 'en'), auto: autoGlobal, ecouteGratuite: ecouteGratuitePossible, languesFirefox,
+      fichier: C.fichier ? { nom: C.fichier.nom, repliques: C.fichier.repliques.taille, recalage: C.recalage ? C.recalage.etat : null, ...(C.fichier.trouve ? { trouve: true } : {}), ...(C.fichier.souvenir ? { souvenir: true } : {}), memorise: !!C.fichier.memorise } : null,
       cleOS, recherche: C.recherche ? { etat: C.recherche.etat, titre: C.recherche.titre.titre, essais: C.recherche.essais } : null,
       ia: { repliques: C.ia.taille, avance: C.pre ? +C.pre.avance().toFixed(1) : null },
     };
@@ -413,8 +425,46 @@
     versFond({ type: 'etat', etat: etatPublic() });
   }
 
+  // ---------- Deux langues à la fois (demande du 25 nov., pour qui apprend une langue) ----------
+  // Au-dessus de la réplique, en plus petit : la même phrase dans l'autre langue. Pré-écoute déjà traduite : la phrase
+  // d'origine suffit. Sinon (fichier, pré-écoute dans la langue choisie), les répliques sont traduites par lots, un peu
+  // en avance de la lecture. Pas en écoute directe (le texte y défile mot à mot). Traduction : Groq avec la clé,
+  // sinon celle de Chrome ; ni l'une ni l'autre : on le dit, une fois par minute au plus.
+  const autres = new WeakMap();   // réplique → la même phrase dans l'autre langue
+  const B = { enCours: false, pause: 0, langueFichier: new WeakMap() };
+  const autreLangue = (l) => (l === 'fr' ? 'en' : 'fr');
+  function autreTexte(c, fichier) {
+    if (!reglages.deuxLangues || !c) return null;
+    if (c.orig) return c.orig;
+    if (autres.has(c)) return autres.get(c);
+    const liste = fichier ? fichier.repliques.liste : C.ia.liste;
+    let de = reglages.langueSous;
+    // Pré-écoute qui traduit (film dans l'autre langue) : la réplique pas encore traduite attend sa traduction, dont
+    // l'original servira ; ne pas la prendre pour une phrase dans la langue choisie (défaut vu le 25 nov.)
+    if (!fichier && langueDuFilm() !== reglages.langueSous) return null;
+    if (fichier) {
+      // La langue d'un fichier se devine à ses premières répliques (un fichier anglais peut servir à des sous-titres en français)
+      if (!B.langueFichier.has(fichier)) B.langueFichier.set(fichier, STP.devinerLangue(liste.slice(0, 40).map((x) => x.texte).join(' ')) || reglages.langueSous);
+      de = B.langueFichier.get(fichier);
+    }
+    traduireAutour(liste, liste.indexOf(c), de, autreLangue(de));
+    return null;
+  }
+  async function traduireAutour(liste, i, de, vers) {
+    if (B.enCours || Date.now() < B.pause || i < 0) return;
+    const lot = liste.slice(i, i + 30).filter((x) => !x.orig && !autres.has(x));
+    if (!lot.length) return;
+    B.enCours = true;
+    try {
+      const r = await traduireRepliques(lot, de, vers, true);
+      if (r) { r.forEach((x, k) => autres.set(lot[k], x.texte)); if (C.affichage) C.affichage.aRedessiner = true; }
+      else { B.pause = Date.now() + 60_000; etat('alerte', 'Deux langues : la traduction n’est pas disponible ici (il faut une clé Groq, ou la traduction intégrée de Chrome).'); }
+    } finally { B.enCours = false; }
+  }
+
   // ---------- Traductions ----------
-  async function traduireRepliques(reps, de, vers) {
+  // discret : en cas d'échec, rend null sans rien dire (l'appelant décide)
+  async function traduireRepliques(reps, de, vers, discret) {
     const lignes = reps.map((c) => c.texte);
     let r = cleGroq ? await versFond({ type: 'traduire-groq', de, vers, lignes }) : null;
     if (!r || !r.ok) {
@@ -424,6 +474,7 @@
     if (r && r.ok && Array.isArray(r.lignes) && r.lignes.length === lignes.length) {
       return reps.map((c, i) => ({ ...c, orig: c.texte, texte: String(r.lignes[i] || c.texte).trim() }));
     }
+    if (discret) return null;
     etat('alerte', 'Traduction indisponible pour l’instant : texte original affiché.');
     return reps;
   }
@@ -467,6 +518,12 @@
       rec.lang = STP.codeReconnaissance(this.de);
       rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
       if (reconnaissanceLocale && 'processLocally' in rec) rec.processLocally = true;   // Firefox : sur l'ordinateur
+      // Firefox : la langue du film doit être téléchargée (sinon la reconnaissance échoue sans un mot)
+      if (languesFirefox && languesFirefox[rec.lang] !== 'available') {
+        this.rec = null; this.actif = false;
+        etat('alerte', 'Firefox n’a pas encore téléchargé la langue de ce film (' + (rec.lang === 'en-US' ? 'anglais' : 'français') + ') : télécharge-la depuis le panneau.');
+        return;
+      }
       rec.onresult = (e) => this.resultat(e);
       rec.onerror = (e) => this.erreur(e);
       rec.onend = () => { if (this.rec === rec) this.rec = null; if (this.actif) setTimeout(() => this.lancer(), this.erreurs > 2 ? 2500 : 200); };
@@ -562,7 +619,10 @@
         'audio-capture': 'Le son de la vidéo n’a pas pu être capté.',
         'language-not-supported': 'Cette langue n’est pas reconnue par la reconnaissance gratuite.',
       };
-      etat('erreur', MESSAGES[code] || 'La reconnaissance gratuite s’est arrêtée (' + code + ').');
+      // Firefox ne donne souvent aucun code : on dit quoi faire plutôt que « arrêtée () »
+      etat('erreur', MESSAGES[code] || (!code && firefox
+        ? 'La reconnaissance de Firefox n’a rien pu écrire. Vérifie dans le panneau que la langue du film est téléchargée.'
+        : 'La reconnaissance gratuite s’est arrêtée (' + code + ').'));
       if (this.erreurs >= 6) this.arreter();
     }
     arreter() {
@@ -921,10 +981,11 @@
       const b = +reglages.decalage || 0, a = this.fichier.echelle || 1;
       // Une fois calé, on ne bouge plus que pour un vrai saut (passage coupé, publicité insérée)
       const seuil = this.etat === 'cale' ? 0.4 : 0.1;
-      if (Math.abs(r.decalage - b) < seuil && r.echelle === a) { if (this.etat === 'ecoute') { this.etat = 'cale'; rapporter(); } return; }
+      if (Math.abs(r.decalage - b) < seuil && r.echelle === a) { if (this.etat === 'ecoute') { this.etat = 'cale'; rapporter(); if (this.fichier === C.fichier) memoriser(); } return; }
       reglages.decalage = r.decalage; this.fichier.echelle = r.echelle; this.etat = 'cale';
       C.dernierTexte = null;
       etat('ok', 'Calé sur la voix : ' + signe(r.decalage) + (r.echelle !== 1 ? ' (fichier fait pour une autre cadence d’images)' : ''));
+      if (this.fichier === C.fichier) memoriser();   // retenu pour ce film, calé
     }
     manuel() { this.etat = 'manuel'; this.arreter(); }
     arreter() {
@@ -950,7 +1011,69 @@
     arreterRecalage();
     if (!C.fichier) return;
     C.recalage = new Recalage(v, C.fichier);
+    // Film retrouvé que la personne avait recalé à la main : on garde son réglage, sans recaler
+    if (C.fichier.manuel) { C.recalage.manuel(); return; }
     C.recalage.demarrer();
+  }
+
+  // ---------- Se souvenir de chaque film (demande du 25 nov.) ----------
+  // Le fichier de sous-titres et son décalage restent dans le navigateur (sur l'ordinateur seulement), film par film :
+  // en revenant sur un film, tout repart tel quel, sans recherche ni recalage à refaire. Un film se reconnaît à son
+  // titre (le même film sur un autre site aussi), sinon à l'adresse de la page. 40 films au plus, les plus anciens
+  // s'oublient d'abord ; « Oublier ce film » dans le panneau. Un fichier trouvé sur OpenSubtitles n'est retenu qu'une
+  // fois calé sur la voix (un candidat écarté ne doit jamais revenir).
+  const FILMS_MAX = 40;
+  const norme = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  async function cleDuFilm() {
+    let page = document.title;
+    if (enCadre) { const r = await versFond({ type: 'titre?' }); if (r && r.titre) page = r.titre; }
+    const t = STP.titreVideo(page), langue = reglages.langueSous;
+    if (t) return 'film:' + norme(t.titre) + '|' + (t.annee || '') + '|' + (t.saison ? 's' + t.saison + 'e' + t.episode : '') + '|' + langue;
+    const v = new URLSearchParams(location.search).get('v');   // YouTube : une vidéo = un paramètre « v »
+    return 'page:' + location.host + location.pathname + (v ? '?v=' + v : '') + '|' + langue;
+  }
+  let minuterieSouvenir = 0;
+  function memoriser() {
+    const f = C.fichier;
+    if (!f || !f.texte || !f.cleFilm) return;
+    clearTimeout(minuterieSouvenir);
+    minuterieSouvenir = setTimeout(async () => {
+      try {
+        const cle = await f.cleFilm;
+        const d = (await chrome.storage.local.get('films')).films || {};
+        d[cle] = { nom: f.nom, texte: f.texte, decalage: +reglages.decalage || 0, echelle: f.echelle || 1, manuel: !!(C.recalage && C.recalage.fichier === f && C.recalage.etat === 'manuel'),
+          origine: f.trouve ? 'opensubtitles' : f.souvenir ? f.souvenir.origine : 'depose', vu: Date.now() };
+        for (const k of Object.keys(d).sort((a, b) => d[b].vu - d[a].vu).slice(FILMS_MAX)) delete d[k];
+        await chrome.storage.local.set({ films: d });
+        if (C.fichier === f) { f.memorise = true; rapporter(true); }
+      } catch (e) { /* extension rechargée */ }
+    }, 800);
+  }
+  async function retrouverFichier(v, jeton) {
+    const cle = await cleDuFilm();
+    let s = null;
+    try { s = ((await chrome.storage.local.get('films')).films || {})[cle]; } catch (e) { /* extension rechargée */ }
+    if (!s || jeton !== C.jeton || C.fichier) return false;
+    const liste = STP.lireSousTitres(s.texte);
+    if (!liste.length) return false;
+    C.fichier = { nom: s.nom, texte: s.texte, repliques: new STP.Repliques(liste), echelle: s.echelle || 1, manuel: !!s.manuel,
+      souvenir: { origine: s.origine, src: v.currentSrc, langue: reglages.langueSous }, cleFilm: Promise.resolve(cle), memorise: true };
+    reglages = { ...reglages, decalage: +s.decalage || 0 };
+    demarrer();
+    return true;
+  }
+  async function oublierFilm() {
+    const f = C.fichier;
+    if (!f || !f.cleFilm) return;
+    clearTimeout(minuterieSouvenir);
+    const cle = await f.cleFilm;
+    try { const d = (await chrome.storage.local.get('films')).films || {}; delete d[cle]; await chrome.storage.local.set({ films: d }); } catch (e) { /* rien */ }
+    if (C.fichier !== f) return;
+    arreterRecalage();
+    C.fichier = null;
+    reglages.decalage = 0;
+    etat('info', 'Film oublié : ses sous-titres ne sont plus gardés.');
+    demarrer();
   }
   function arreterRecalage() { if (C.recalage) { C.recalage.arreter(); C.recalage = null; } }
 
@@ -960,6 +1083,8 @@
     if (C.recalage && !C.recalage.arrete) C.recalage.manuel();
     C.dernierTexte = null;
     if (C.affichage) C.affichage.signaler('Décalage : ' + signe(reglages.decalage), 1800);
+    // Le réglage à la main est retenu pour ce film (recaler un fichier à la main, c'est l'adopter)
+    if (C.fichier) memoriser();
     rapporter(true);
   }
 
@@ -980,7 +1105,8 @@
     const live = C.live = new EcouteGratuite(C.video);
     try {
       await live.demarrer();
-      if (C.live === live && !messageAvant) etat('info', 'L’IA écoute…');
+      // Pas si l'écoute s'est arrêtée d'elle-même (Firefox : langue du film pas téléchargée) : son alerte reste affichée
+      if (C.live === live && live.actif && !messageAvant) etat('info', 'L’IA écoute…');
     } catch (e) {
       if (C.live === live) C.live = null;
       etat('erreur', (e && e.message) || String(e));
@@ -1032,7 +1158,7 @@
       const liste = STP.lireSousTitres(d.texte);
       if (!liste.length) continue;
       r.etat = 'trouve';
-      C.fichier = { nom: c.nom, repliques: new STP.Repliques(liste), trouve: r };
+      C.fichier = { nom: c.nom, texte: d.texte, repliques: new STP.Repliques(liste), trouve: r, cleFilm: cleDuFilm() };   // retenu une fois calé
       reglages = { ...reglages, decalage: 0 };   // la source reste « auto » : le site ne retient pas ce fichier
       demarrer();
       return true;
@@ -1060,8 +1186,12 @@
     assurerAffichage();
     C.dernierTexte = null;
     arreterLive();
-    // Un fichier trouvé tout seul vaut pour sa vidéo et sa langue ; une autre vidéo (épisode suivant) en cherche un autre
-    if (C.fichier && C.fichier.trouve && (C.fichier.trouve.src !== v.currentSrc || C.fichier.trouve.langue !== reglages.langueSous)) { arreterRecalage(); C.fichier = null; }
+    // Un fichier trouvé tout seul (ou retrouvé) vaut pour sa vidéo et sa langue ; une autre vidéo (épisode suivant) a le sien
+    const lie = C.fichier && (C.fichier.trouve || C.fichier.souvenir);
+    if (lie && (lie.src !== v.currentSrc || lie.langue !== reglages.langueSous)) { arreterRecalage(); C.fichier = null; }
+    // Pas de fichier : celui qu'on avait pour ce film (déjà vu), sinon le chercher sur OpenSubtitles
+    if (reglages.source !== 'ia' && !C.fichier && await retrouverFichier(v, jeton)) return;
+    if (jeton !== C.jeton) return;
     if (reglages.source === 'auto' && !C.fichier && cleOS && await chercherFichier(v, jeton)) return;
     if (jeton !== C.jeton) return;
     const veutFichier = reglages.source === 'fichier' || (reglages.source === 'auto' && C.fichier);
@@ -1069,7 +1199,11 @@
       arreterPre();
       C.mode = 'fichier';
       lancerBoucle();
-      if (C.fichier) { etat('ok', (C.fichier.trouve ? 'Trouvé sur OpenSubtitles : ' : 'Fichier : ') + C.fichier.nom + ' (' + C.fichier.repliques.taille + ' répliques)'); lancerRecalage(v); }
+      if (C.fichier) {
+        etat('ok', C.fichier.souvenir ? 'Retrouvé : ' + C.fichier.nom + ' (décalage ' + signe(+reglages.decalage || 0) + ')'
+          : (C.fichier.trouve ? 'Trouvé sur OpenSubtitles : ' : 'Fichier : ') + C.fichier.nom + ' (' + C.fichier.repliques.taille + ' répliques)');
+        lancerRecalage(v);
+      }
       else etat('info', 'Dépose un fichier .srt ou .vtt sur la vidéo, ou choisis-le dans le panneau.');
       return;
     }
@@ -1130,7 +1264,7 @@
     if (reglages.actif === false) { C.eteint = true; arreter(); return; }
     C.eteint = false;
     if (reglages.moteur === 'precis' || !ecouteGratuitePossible) garder();
-    if (C.affichage) { C.affichage.taille = +reglages.taille || 1; C.affichage.style = reglages.style; C.affichage.place = ''; }
+    if (C.affichage) { C.affichage.taille = +reglages.taille || 1; C.affichage.style = reglages.style; C.affichage.place = ''; C.affichage.aRedessiner = true; }
     if (avant.langueFilm !== reglages.langueFilm) oublierLangueEntendue();
     const change = ['source', 'moteur', 'langueFilm', 'langueSous'].some((k) => avant[k] !== reglages[k]);
     if (C.mode === 'arret' || change || relancer) await demarrer();
@@ -1141,9 +1275,10 @@
     const liste = STP.lireSousTitres(texte);
     assurerAffichage();
     if (!liste.length) { etat('erreur', 'Ce fichier ne contient aucun sous-titre lisible (.srt ou .vtt attendu).'); return false; }
-    C.fichier = { nom: String(nom || 'sous-titres'), repliques: new STP.Repliques(liste) };
+    C.fichier = { nom: String(nom || 'sous-titres'), texte: String(texte), repliques: new STP.Repliques(liste), cleFilm: cleDuFilm() };
     // Un fichier choisi ou déposé l'emporte ; « L'IA écoute » (source « ia ») repasse à l'IA même s'il reste chargé
     reglages = { ...reglages, actif: true, decalage: 0, source: 'fichier' };
+    memoriser();   // le choix de la personne : retenu pour ce film tout de suite
     demarrer();
     return true;
   }
@@ -1280,6 +1415,13 @@
           chargerFichier(msg.nom, msg.texte);
           repondre(etatPublic());
           return;
+        case 'oublier-film':   // « Oublier ce film » dans le panneau
+          if (!C.video) return;
+          oublierFilm().then(() => repondre(etatPublic()));
+          return true;
+        case 'reverifier-ecoute':   // le panneau vient de télécharger des langues dans Firefox
+          verifierEcoute().then(() => { rapporter(true); repondre(etatPublic()); });
+          return true;
         case 'decalage':   // { pas } : plus tôt / plus tard depuis le décalage actuel ; { valeur } : décalage exact
           if (!C.video) return;
           reglerDecalage(typeof msg.pas === 'number' ? (+reglages.decalage || 0) + msg.pas : +msg.valeur || 0);
@@ -1305,7 +1447,7 @@
             langueFilm: langueDuFilm(), reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
             zoneBas: C.affichage ? C.affichage.zone.style.paddingBottom : null, styleBoite: C.affichage ? C.affichage.boite.className : null,
             ponctuation: C.live ? { ...C.live.ponctuation } : null,
-            ecoute: { firefox, possible: ecouteGratuitePossible, locale: reconnaissanceLocale, verif: C.verifEcoute || null },
+            ecoute: { firefox, possible: ecouteGratuitePossible, locale: reconnaissanceLocale, langues: languesFirefox },
             recalage: C.recalage ? C.recalage.debogage() : null, decalage: +reglages.decalage || 0, echelle: C.fichier ? (C.fichier.echelle || 1) : 1,
           });
           return;

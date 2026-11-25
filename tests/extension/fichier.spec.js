@@ -16,7 +16,7 @@ async function ouvrirAvecFichier(page, fond) {
 test('Un fichier .srt s’affiche sur la vidéo au bon moment, et le décalage le recale', async ({ page, fond }) => {
   const { onglet, etat } = await ouvrirAvecFichier(page, fond);
   expect(etat.mode).toBe('fichier');
-  expect(etat.fichier).toEqual({ nom: 'film.srt', repliques: 16, recalage: 'ecoute' });
+  expect(etat.fichier).toEqual({ nom: 'film.srt', repliques: 16, recalage: 'ecoute', memorise: false });   // retenu pour ce film un instant après (voir souvenir.spec.js)
 
   await allerA(page, 5.6);
   await expect.poll(() => texteSousTitre(page)).toBe(REPLIQUE_2);

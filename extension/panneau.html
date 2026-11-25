@@ -51,6 +51,11 @@
         <p id="note-moteur" class="note"></p>
       </fieldset>
       <p id="langue-film" class="note langue"></p>
+      <div id="bloc-langues-ff" class="carte" hidden>
+        <p class="note">Firefox peut écouter gratuitement, sans clé, sur ton ordinateur : télécharge une seule fois le français et l’anglais (quelques minutes).</p>
+        <button type="button" id="telecharger-langues" class="btn-2">Télécharger le français et l’anglais</button>
+        <p id="etat-langues" class="note" role="status"></p>
+      </div>
       <div id="bloc-cle" class="carte" hidden>
         <label for="cle">Ta clé Groq (la même que dans Verbe)</label>
         <div class="champ">
@@ -77,6 +82,7 @@
     </div>
 
     <p id="statut" class="statut" role="status" aria-live="polite" hidden></p>
+    <button type="button" id="oublier-film" class="lien" hidden>Oublier ce film</button>
 
     <details class="fins" id="fins">
       <summary>Réglages fins</summary>
@@ -118,6 +124,11 @@
         <span id="lbl-auto">S’active tout seul sur chaque vidéo</span>
         <button type="button" id="auto" class="switch petit" role="switch" aria-checked="true" aria-labelledby="lbl-auto"><span class="track"><span class="knob"></span></span></button>
       </div>
+      <div class="ligne-auto">
+        <span id="lbl-deux">Les deux langues à la fois (pour apprendre)</span>
+        <button type="button" id="deux-langues" class="switch petit" role="switch" aria-checked="false" aria-labelledby="lbl-deux"><span class="track"><span class="knob"></span></span></button>
+      </div>
+      <p id="note-deux" class="note" hidden>En écoute directe, une seule langue : le texte y défile mot à mot.</p>
       <div id="raccourcis" class="raccourcis" hidden>
         <span class="etiquette">Raccourcis clavier</span>
         <ul id="liste-raccourcis"></ul>
@@ -137,7 +148,7 @@
     </details>
   </main>
 
-  <footer class="pied">Réplique 0.6.0 · aucune vidéo ni aucun texte n’est gardé</footer>
+  <footer class="pied">Réplique 0.7.0 · aucune vidéo n’est gardée ; tes sous-titres restent sur ton ordinateur</footer>
   <script src="panneau.js"></script>
 </body>
 </html>

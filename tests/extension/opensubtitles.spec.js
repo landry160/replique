@@ -58,6 +58,14 @@ test('OpenSubtitles : le fichier est trouvé tout seul ; le mauvais est écarté
   await page.evaluate(() => document.querySelector('video').pause());
   await allerA(page, t);
   await expect.poll(() => texteSousTitre(page)).toBe(c.texte);
+  // Retenu pour ce film, une fois calé : le bon fichier seulement (le candidat écarté ne doit jamais revenir)
+  await expect.poll(async () => { const f = await fond.evaluate(async () => (await chrome.storage.local.get('films')).films || {}); return Object.values(f).map((x) => x.nom + ' · ' + x.origine); }).toEqual(['Mon.Film.2019.FR · opensubtitles']);
+  // On revient sur le film : retrouvé tel quel, sans nouvelle recherche ni téléchargement (la limite du jour est épargnée)
+  const o2 = await ouvrir(page, fond);
+  await envoyer(fond, o2, { type: 'appliquer', reglages: { actif: true } });
+  await expect.poll(async () => { const x = await etat(fond, o2); return x.fichier && x.fichier.souvenir ? x.fichier.nom : null; }).toBe('Mon.Film.2019.FR');
+  expect(await recherches()).toHaveLength(1);
+  expect(await telechargements()).toEqual([11, 12]);
 });
 
 // Course vue le 25 nov. (2 fois sur 14) : deux démarrages pendant la recherche, le second concluait « rien trouvé ».
@@ -131,6 +139,7 @@ test('Panneau : la clé OpenSubtitles se vérifie, s’enregistre, et le fichier
   const panneau = await context.newPage();
   await panneau.goto(`chrome-extension://${id}/panneau.html?onglet=${onglet}`);
   await expect(panneau.locator('#texte-video')).toContainText('Vidéo trouvée');
+  await expect(panneau.locator('#bloc-langues-ff')).toBeHidden();   // propre à Firefox (sa reconnaissance sur l'ordinateur)
   await panneau.click('#fins summary');
   await expect(panneau.locator('#bloc-os')).toBeVisible();
   await panneau.fill('#cle-os', 'os_test');
@@ -159,4 +168,15 @@ test('OpenSubtitles : sous-titres passés en anglais : le fichier français trou
   await expect.poll(async () => { const e = await etat(fond, onglet); return e.fichier && e.fichier.nom; }, { timeout: 20_000 }).toBe('My.Film.2019.EN');
   expect((await recherches()).map((r) => r.requete)).toEqual(['languages=fr&query=mon%20film&year=2019', 'languages=en&query=mon%20film&year=2019']);
   expect(await telechargements()).toEqual([12, 15]);
+});
+
+test('OpenSubtitles : aucun fichier ne se cale : rien n’est retenu pour ce film', async ({ page, fond }) => {
+  await journalApi(true);
+  await poserCandidats([{ id: 11, nom: 'Mauvais.Film.2019', texte: srtSansRapport(), telechargements: 900 }]);
+  await reglerStockage(fond, { cleOpenSubtitles: 'os_test', apiOpenSubtitles: API_OS, osDureeMin: 0, defauts: { langueSous: 'fr' } });
+  const onglet = await ouvrir(page, fond);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: true } });
+  await expect.poll(async () => { const e = await etat(fond, onglet); return e.recherche && e.recherche.etat; }, { timeout: 40_000 }).toBe('aucun-bon');
+  expect(await telechargements()).toEqual([11]);
+  expect(await fond.evaluate(async () => (await chrome.storage.local.get('films')).films || {})).toEqual({});
 });

@@ -27,7 +27,7 @@ test('Recalage : fichier en retard de 2,4 s, son déjà chargé par le lecteur (
   const onglet = await ouvrir(page, fond, '/pages/webm.html', '/pages/webm.html', () => window.__lecteur && window.__lecteur.fini);
   const srt = srtMalCale(1, -2.4);
   const etat = await envoyer(fond, onglet, { type: 'fichier', nom: 'en-retard.srt', texte: srt });
-  expect(etat.fichier).toEqual({ nom: 'en-retard.srt', repliques: 16, recalage: 'ecoute' });
+  expect(etat.fichier).toEqual({ nom: 'en-retard.srt', repliques: 16, recalage: 'ecoute', memorise: false });
   await expect.poll(async () => (await debogage(fond, onglet)).recalage.etat, { timeout: 20_000 }).toBe('cale');
   const d = await debogage(fond, onglet);
   expect(d.recalage.source).toBe('pre-ecoute');

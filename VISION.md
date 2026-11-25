@@ -23,7 +23,7 @@ Quatrième retour, le même jour (dictée, résumée) : on commence par les fonc
 
 Cinquième retour, le même soir : « moi j’utilise principalement Firefox… est-ce que je vais pouvoir l’installer dans Firefox, Edge, tous les autres navigateurs ? », puis « go, installe Firefox Developer Edition », et la version Firefox : **un seul code, deux paquets** (le ZIP pour Chrome et Edge, le .xpi pour Firefox).
 
-Sixième retour, le 25 nov. : signer le paquet Firefox chez Mozilla (« non listé »), puis les prochaines fonctionnalités, dans cet ordre : **trouver le .srt tout seul**, se souvenir de chaque film, deux langues à la fois.
+Sixième retour, le 25 nov. : signer le paquet Firefox chez Mozilla (« non listé »), puis les prochaines fonctionnalités, dans cet ordre : **trouver le .srt tout seul**, se souvenir de chaque film, deux langues à la fois. Pour « se souvenir », accord explicite : le fichier et son décalage gardés dans le navigateur, sur l’ordinateur seulement, avec un bouton « Oublier ce film ».
 
 Étude de faisabilité du 24 novembre 2026 : [docs/etude-faisabilite.html](docs/etude-faisabilite.html) (copie locale ; la page publiée ce jour-là n'est plus en ligne).
 
@@ -43,7 +43,7 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 **La personne qui entend mal ou regarde sans le son.** Son bas ou coupé, parfois peu à l’aise avec l’informatique. Veut le texte dans la langue du film, le plus à l’heure possible, en gros caractères, avec un seul interrupteur.
 - « Je veux suivre chaque réplique sans demander qu’on monte le son. »
 
-**La personne qui apprend une langue** (plus tard). Veut l’anglais et le français en même temps.
+**La personne qui apprend une langue** (depuis la 0.7 : « Les deux langues à la fois »). Veut l’anglais et le français en même temps.
 - « Je veux lire la phrase originale et sa traduction ensemble. »
 
 ## Ce qui ne doit pas changer
@@ -59,8 +59,8 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - **Ponctué pour vrai** : en pré-écoute par Whisper ; en écoute directe, tout de suite une majuscule et le « ? » des questions, puis la vraie ponctuation de Llama quand une clé est là, sans changer un mot.
 - **Un fichier se recale tout seul sur la voix** (décalage, et vitesse d’un fichier fait pour une autre cadence d’images), sans IA ni Internet ; il ne bouge que s’il est sûr de lui, et la personne qui recale à la main garde la main.
 - **Tout au clavier aussi** : allumer ou éteindre, revoir la dernière réplique, recaler, sans ouvrir le panneau.
-- **S’installe sans boutique, dans Chrome, Edge et Firefox** : un seul code, deux paquets (un ZIP pour Chrome et Edge, un .xpi pour Firefox), chacun avec son mode d’emploi en français ; on les met dans son dépôt, on les envoie à qui le veut. Dans Firefox, l’IA écoute avec la clé Groq tant que Firefox n’a pas de reconnaissance vocale.
-- **Rien n’est gardé** : aucune vidéo téléchargée ni enregistrée, aucun texte conservé ailleurs que dans la page.
+- **S’installe sans boutique, dans Chrome, Edge et Firefox** : un seul code, deux paquets (un ZIP pour Chrome et Edge, un .xpi pour Firefox), chacun avec son mode d’emploi en français ; on les met dans son dépôt, on les envoie à qui le veut. Dans Firefox, l’écoute gratuite passe par sa reconnaissance vocale sur l’ordinateur, une fois le français et l’anglais téléchargés d’un clic depuis le panneau ; sinon par la clé Groq. Jamais « l’IA écoute » sans rien écrire.
+- **Rien ne sort de l’ordinateur sans raison, rien n’est gardé ailleurs** : aucune vidéo téléchargée ni enregistrée. Les sous-titres de chaque film (fichier et décalage) restent dans le navigateur, sur l’ordinateur seulement, pour repartir tels quels au retour sur le film ; 40 films au plus, et « Oublier ce film » dans le panneau (accord du 25 nov.).
 
 ## Ce qui est hors de portée
 
@@ -76,6 +76,8 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - v0.1 à v0.4 (24 nov.) : versions de travail, jamais commitées (le premier commit est la 0.5.0).
 - v0.3 (24 nov.) : style Signature cuivré, mot allumé, vraie ponctuation en écoute directe, extraits sans miettes sur YouTube.
 - v0.4 (24 nov.) : nom « Réplique », recalage automatique des fichiers, raccourcis clavier, paquet ZIP à télécharger, interrupteur recentré, langue du film confirmée avant d’être imposée.
+- v0.7.0 (25 nov.) : écoute gratuite dans Firefox 162 (langues téléchargées d’un clic depuis le panneau) ; chaque film retrouve son fichier et son décalage ; les deux langues à la fois.
+- v0.6.0 (25 nov., `1d25765`) : sous-titres d’un film trouvés tout seuls sur OpenSubtitles, recalés sur la voix.
 - **v0.5.0 (24-25 nov.) : premier commit (`7c37350`), étiquette `v0.5.0`, point de retour en cas de dérive.** Version Firefox (même code, paquet .xpi), testée dans le vrai Firefox Developer Edition. Les deux paquets sont joints à la version 0.5.0 du dépôt privé `landry160/replique`.
 
 ## Prochaines phases (dans l’ordre voulu)

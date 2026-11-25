@@ -36,13 +36,17 @@ const commun = (version) => `RACCOURCIS CLAVIER
 UN FICHIER DE SOUS-TITRES ?
   Glisse-le sur la vidéo. S'il est décalé, il se recale tout seul sur la voix (en quelques secondes).
 
+DEUX LANGUES À LA FOIS (pour apprendre)
+  Réglages fins → « Les deux langues à la fois » : l'autre langue s'affiche au-dessus de la réplique, en plus petit.
+
 TROUVER LES SOUS-TITRES D'UN FILM TOUT SEUL (facultatif)
   Avec une clé OpenSubtitles gratuite (https://www.opensubtitles.com/consumers), à coller dans le panneau
   (Réglages fins), Réplique cherche le fichier d'un film ou d'un épisode d'après le titre de la page, puis le
   recale sur la voix. S'il ne correspond pas, il essaie le suivant, puis l'IA prend le relais.
 
 VIE PRIVÉE
-  Rien n'est gardé, ni vidéo ni texte. Quand l'IA écoute, le son part chez Google (écoute gratuite de Chrome)
+  Aucune vidéo n'est gardée. Les sous-titres de chaque film (fichier et décalage) restent sur ton ordinateur,
+  pour repartir tels quels au retour sur le film ; « Oublier ce film » dans le panneau les efface. Quand l'IA écoute, le son part chez Google (écoute gratuite de Chrome)
   ou chez Groq (mode précis, avec ta clé). Avec une clé OpenSubtitles, le titre de la vidéo part chez
   OpenSubtitles pour trouver ses sous-titres. Un fichier .srt, lui, ne quitte pas l'ordinateur.
 
@@ -101,13 +105,14 @@ La première fois, autorise Réplique sur tous les sites si Firefox le demande (
 
 À l'installation, Firefox indique que Réplique transmet du « contenu de site web » : c'est le son de la
 vidéo, envoyé à Groq seulement quand l'IA écoute avec ta clé ; et, avec une clé OpenSubtitles, le titre de la vidéo,
-pour trouver ses sous-titres. Rien d'autre ne sort, et rien n'est gardé.
+pour trouver ses sous-titres. Rien d'autre ne sort de ton ordinateur.
 
 C'est tout. L'icône ouvre le panneau : langue des sous-titres, fichier .srt ou .vtt, clé Groq, réglages fins.
 
-DANS FIREFOX, L'IA ÉCOUTE AVEC UNE CLÉ GROQ (gratuite)
-  Firefox n'a pas encore de reconnaissance vocale pour les pages : l'écoute gratuite de Chrome n'existe pas ici.
-  Avec une clé Groq (https://console.groq.com/keys, à coller dans le panneau), le texte est prêt avant la voix,
+ÉCOUTE GRATUITE DANS FIREFOX (162 et plus)
+  Firefox reconnaît la parole sur ton ordinateur, une fois ses langues téléchargées : ouvre le panneau pendant
+  une vidéo, clique « Télécharger le français et l'anglais » (une seule fois, quelques minutes).
+  Sinon, avec une clé Groq (https://console.groq.com/keys, à coller dans le panneau), le texte est prêt avant la voix,
   bien ponctué. Un fichier .srt, lui, marche sans clé.
   Les raccourcis se changent dans Modules complémentaires → roue dentée → « Gérer les raccourcis ».
 
