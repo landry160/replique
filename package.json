@@ -1,0 +1,19 @@
+{
+  "name": "replique",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Extension Chrome : des sous-titres français ou anglais sur n'importe quelle vidéo, depuis un fichier ou par l'IA qui écoute.",
+  "type": "module",
+  "scripts": {
+    "medias": "node outils/generer-medias.mjs",
+    "serveur": "node tests/serveur.mjs",
+    "test": "playwright test --project=extension",
+    "preuves": "playwright test --project=chrome",
+    "paquet": "node outils/paquet.mjs",
+    "test:firefox": "playwright test --project=firefox"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "hls.js": "^1.7.4"
+  }
+}

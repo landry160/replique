@@ -1,0 +1,83 @@
+# Vision — Réplique
+
+> Référence que Claude consulte avant tout changement (skill doctrine-ii).
+> Change rarement : quand un changement contraire à la vision est confirmé, on met ce fichier à jour.
+
+## Prompt fondateur
+
+Dicté le 24 novembre 2026 (transcription vocale, gardée telle quelle) :
+
+> Alors, maintenant, ce que je vais faire, c’est créer, par exemple, une application pour les sous-titres. Les sous-titres, par exemple, lorsque je suis sur un site de streaming, c’est rare d’avoir des sous-titres et souvent ils ne suivent pas directement la vidéo, ce qui me dérange. Ce que je vais faire, c’est lancer une application, ou simplement, parce que souvent, sur beaucoup de sites de streamers, on peut uploader des fichiers de soutien pour pouvoir lire le soutien. Je ne sais pas, je veux que ce soit universel, donc peu importe la vidéo que j’écoute, le film que j’écoute, ça doit toujours fonctionner. Je ne sais pas si c’est possible, parce que je ne connais pas vraiment comment ces sites font ça, mais j’aimerais que tu regardes comment ça fonctionne. Donc, je ne sais pas vraiment comment ça marche, il faudrait que tu me montres ce qui est possible, ce qui ne l’est pas, et ce qui l’est. Prends le temps de réfléchir et de regarder. Je veux que ce soit facile à faire, facile à utiliser, moderne, vraiment simple. Il faut que ce soit universel, pas seulement pour certains films, mais pour tous les films, séries, etc. Je veux que ce soit en anglais et en français. Je ne sais pas comment ça marche, parce que c’est le souvenir d’avis. Il faut décharger, par exemple, un truc pour le soutien, mais je ne sais pas comment. Toi, tu connais mieux. Donc, je te laisse regarder ça, écrire ce qui est possible. Je crois qu’on peut vraiment faire de grandes choses, mais je ne sais pas encore. Regarde ce que font Netflix, Disney, etc. Je sais que ce n’est pas à cause des doublés, mais comment, avec l’IA, je pourrais résoudre ça, parce que les IA nous aident beaucoup. Regarde ça et dis‑moi merci.
+
+(« soutien » = sous-titres, « décharger » = télécharger.)
+
+Puis, après l’étude de faisabilité : « go » (choix par défaut acceptés : extension Chrome d’abord, mode gratuit à l’installation et mode précis en un clic, nom de travail « Sous-titres partout »).
+
+Retours du premier essai sur YouTube, le même jour (dictée, résumée) : la pré-écoute doit marcher aussi sur YouTube, car c’est elle qui donne une bonne ponctuation et un rythme calme ; l’extension doit **s’activer toute seule** dès qu’une vidéo joue, sans clic ; la **langue du film** (anglais ou français) doit se reconnaître toute seule ; en écoute directe, le texte part trop vite et manque de ponctuation ; des sous-titres un peu plus modernes et professionnels, un peu moins gros ; des boutons plus petits dans le panneau.
+
+Deuxième essai, le même jour : « ce n’est pas parti tout seul, pourquoi » (corrigé en 0.2.1 : des réglages de la 0.1 bloquaient le départ automatique), puis « oui c’est bon ».
+
+Troisième retour, le même jour (dictée, résumée) : chaque ligne était une plaque à part, alors que chez Netflix, Disney ou YouTube les lignes sont « suffisamment collées » ; plutôt que copier, **créer un style nouveau, plus moderne, plus beau, professionnel, pour se démarquer** ; **« ajoute mon style… moi c’est vraiment cuivre, c’est ça qui va me démarquer »** (l’identité cuivre de Verbe, pas le bleu d’Intelligence Industrielle) ; ne pas oublier **la vraie ponctuation** ; viser le haut de gamme : moderne, fluide, précis, facile ; les prochaines phases (application web, iOS, Android) viendront, mais **« avant, on commence vraiment par les fonctionnalités »**.
+
+Quatrième retour, le même jour (dictée, résumée) : on commence par les fonctionnalités. **Pas de Chrome Web Store** : « c’est plus une application locale que je veux utiliser », un paquet **facile à télécharger, que je mets dans mon dépôt**, « une espèce de plug and play » ; si quelqu’un le veut, il le lui envoie. Une **application Windows** serait bien aussi, plus tard ; **pas d’Android, pas d’iOS, pas d’application web**. Puis, sur une capture du panneau : l’interrupteur était « décalé », et **« trouve un meilleur nom… un vrai nom de produit, pas un nom bizarre »** : le produit s’appelle désormais **Réplique** (au lieu de « Sous-titres partout ») — la réplique, c’est ce que dit l’acteur et ce que le sous-titre affiche, et le nom fait famille avec Verbe.
+
+Cinquième retour, le même soir : « moi j’utilise principalement Firefox… est-ce que je vais pouvoir l’installer dans Firefox, Edge, tous les autres navigateurs ? », puis « go, installe Firefox Developer Edition », et la version Firefox : **un seul code, deux paquets** (le ZIP pour Chrome et Edge, le .xpi pour Firefox).
+
+Étude de faisabilité du 24 novembre 2026 : [docs/etude-faisabilite.html](docs/etude-faisabilite.html) (copie locale ; la page publiée ce jour-là n'est plus en ligne).
+
+## Intention
+
+Mettre des sous-titres français ou anglais, calés sur la voix, sur n’importe quelle vidéo regardée dans le navigateur : n’importe quel film, n’importe quelle série, n’importe quel site. Un clic, une langue, et c’est tout.
+
+Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit le texte. Quand on a un fichier, il s’affiche à la seconde près et se recale tout seul. Le produit réussit quand on oublie qu’il est là : le texte arrive avec la voix et on n’a rien eu à régler.
+
+## Pour qui
+
+**Le cinéphile bilingue (Landry).** Ordinateur portable sous Windows, Chrome, souvent en plein écran ou branché à la télé. Passe du français à l’anglais selon le film. À l’aise avec l’informatique, mais veut zéro réglage pendant qu’il regarde.
+- « Quand un film n’a pas de sous-titres, je clique une fois et j’en ai. »
+- « Quand ils sont décalés, ils se recalent sans que je cherche des chiffres. »
+- « En plein écran, ils restent là. »
+
+**La personne qui entend mal ou regarde sans le son.** Son bas ou coupé, parfois peu à l’aise avec l’informatique. Veut le texte dans la langue du film, le plus à l’heure possible, en gros caractères, avec un seul interrupteur.
+- « Je veux suivre chaque réplique sans demander qu’on monte le son. »
+
+**La personne qui apprend une langue** (plus tard). Veut l’anglais et le français en même temps.
+- « Je veux lire la phrase originale et sa traduction ensemble. »
+
+## Ce qui ne doit pas changer
+
+- **Rien à faire.** L’extension s’allume toute seule sur chaque vidéo qui joue avec le son ; on peut l’éteindre pour un site, ou couper ce réglage. La langue du film se reconnaît toute seule ; on ne choisit que celle des sous-titres.
+- **La source se choisit seule** : le fichier s’il y en a un, sinon l’IA. Les réglages fins sont rangés un niveau plus loin.
+- **Le texte sur l’image**, en plein écran aussi, calé sur l’horloge de la vidéo : pause, retour en arrière, vitesse ; il monte au-dessus des commandes du lecteur quand elles sont visibles.
+- **Français et anglais, dans les deux sens.**
+- **Un mode gratuit sans clé ni compte**, et le mode précis (clé Groq gratuite, la même que Verbe) en un clic.
+- **À l’heure comme Netflix** dès que c’est possible, YouTube compris : la pré-écoute lit le son déjà chargé par le lecteur pour que le texte arrive avec la voix, ponctué.
+- **Calme et lisible** : deux lignes de 42 caractères au plus, réunies sur une même plaque, taille qui suit la vidéo ; en écoute directe, le texte défile ligne par ligne, jamais mot à mot, et seuls les mots nouveaux apparaissent.
+- **Une identité à soi : le cuivre de Verbe.** Le style « Signature » (plaque de verre brun, liseré cuivré, police Inter, le mot prononcé qui s’allume en cuivre) est le style par défaut ; le panneau porte les mêmes couleurs. On ne copie pas l’allure de Netflix ou de YouTube (leurs styles restent au choix, rangés dans les réglages fins).
+- **Ponctué pour vrai** : en pré-écoute par Whisper ; en écoute directe, tout de suite une majuscule et le « ? » des questions, puis la vraie ponctuation de Llama quand une clé est là, sans changer un mot.
+- **Un fichier se recale tout seul sur la voix** (décalage, et vitesse d’un fichier fait pour une autre cadence d’images), sans IA ni Internet ; il ne bouge que s’il est sûr de lui, et la personne qui recale à la main garde la main.
+- **Tout au clavier aussi** : allumer ou éteindre, revoir la dernière réplique, recaler, sans ouvrir le panneau.
+- **S’installe sans boutique, dans Chrome, Edge et Firefox** : un seul code, deux paquets (un ZIP pour Chrome et Edge, un .xpi pour Firefox), chacun avec son mode d’emploi en français ; on les met dans son dépôt, on les envoie à qui le veut. Dans Firefox, l’IA écoute avec la clé Groq tant que Firefox n’a pas de reconnaissance vocale.
+- **Rien n’est gardé** : aucune vidéo téléchargée ni enregistrée, aucun texte conservé ailleurs que dans la page.
+
+## Ce qui est hors de portée
+
+- Les applications de télé, de console ou de téléphone : on n’a accès ni à leur image ni à leur son.
+- Contourner une protection anti-copie. Sur Netflix, Disney+ et Prime Video, on s’efface devant leurs propres sous-titres.
+- Le doublage (voix traduite).
+- Publier ou partager des sous-titres générés.
+- Devenir un outil d’apprentissage chargé (cartes, vocabulaire, exercices).
+- La boutique Chrome Web Store, les applications Android et iOS, une application web (décision du 24 nov.).
+
+## Versions de référence
+
+- v0.1 (prototype) : à noter au premier commit.
+- v0.3 (24 nov.) : style Signature cuivré, mot allumé, vraie ponctuation en écoute directe, extraits sans miettes sur YouTube.
+- v0.4 (24 nov.) : nom « Réplique », recalage automatique des fichiers, raccourcis clavier, paquet ZIP à télécharger, interrupteur recentré, langue du film confirmée avant d’être imposée.
+- v0.5 (24 nov.) : version Firefox (même code, paquet .xpi), testée dans le vrai Firefox Developer Edition. Rien n’est encore commité.
+
+## Prochaines phases (dans l’ordre voulu)
+
+1. **Les fonctionnalités d’abord**, dans l’extension : ce qui rend le produit haut de gamme, fluide et précis.
+2. Le paquet dans son dépôt (une version = un ZIP à télécharger), à envoyer à qui le veut.
+3. Peut-être une application Windows (à partir de Verbe) pour les vidéos hors du navigateur, si l’usage le justifie.

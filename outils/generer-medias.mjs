@@ -1,0 +1,152 @@
+// Fabrique les médias de test : des répliques anglaises en voix de synthèse, placées à des moments connus,
+// puis la même bande son en WebM, en MP4 et en flux HLS (comme sur un site de streaming).
+// Résultat dans tests/medias (ignoré par git) : repliques.json donne l'heure exacte de chaque réplique.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ici = dirname(fileURLToPath(import.meta.url));
+const racine = join(ici, '..');
+const sortie = join(racine, 'tests', 'medias');
+const brut = join(sortie, 'brut');
+const FFMPEG = process.env.FFMPEG || (existsSync('C:\\ffmpeg\\bin\\ffmpeg.exe') ? 'C:\\ffmpeg\\bin\\ffmpeg.exe' : 'ffmpeg');
+const SR = 48000;
+
+const REPLIQUES = [
+  ['Do you think we can read subtitles anywhere?', 'Zira'],
+  ['Anywhere. Even without a file.', 'David'],
+  ["Then let's start tonight.", 'Zira'],
+  ['The movie begins in five minutes, so grab your seat.', 'David'],
+  ['Bring the popcorn. I will get the drinks.', 'Zira'],
+  ['Wait. The subtitles are early again.', 'David'],
+  ['Not anymore. Now they follow the voice.', 'Zira'],
+  ['That is exactly what I wanted.', 'David'],
+  ['Press play and stop talking.', 'Zira'],
+  ['Fine, but I am keeping the remote.', 'David'],
+  ['Can you turn the volume down a little?', 'Zira'],
+  ['Sure. Is this better?', 'David'],
+  ['Much better, thank you.', 'Zira'],
+  ['Good night, everyone.', 'David'],
+  ['See you tomorrow for the next episode.', 'Zira'],
+  ['The end. Roll the credits.', 'David'],
+];
+// Silences entre les répliques (secondes) : variés, avec quelques longues pauses.
+// La dernière (30 s) dépasse deux extraits de 14 s : où que tombent les coupes, au moins un extrait
+// est entièrement silencieux, et les tests vérifient qu'il n'est jamais envoyé à Whisper.
+const DEBUT = 1.6;
+const PAUSES = [1.4, 2.2, 3.0, 1.8, 2.6, 1.2, 4.5, 2.0, 1.6, 3.4, 2.4, 1.5, 2.8, 1.9, 30.0];
+const FIN = 3.0;
+
+function lireWav(chemin) {
+  const b = readFileSync(chemin);
+  if (b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE') throw new Error('WAV illisible : ' + chemin);
+  let p = 12, fmt = null, data = null;
+  while (p + 8 <= b.length) {
+    const id = b.toString('ascii', p, p + 4), taille = b.readUInt32LE(p + 4);
+    if (id === 'fmt ') fmt = { canaux: b.readUInt16LE(p + 10), taux: b.readUInt32LE(p + 12), bits: b.readUInt16LE(p + 22) };
+    if (id === 'data') data = b.subarray(p + 8, p + 8 + taille);
+    p += 8 + taille + (taille % 2);
+  }
+  if (!fmt || !data || fmt.bits !== 16 || fmt.canaux !== 1 || fmt.taux !== SR) throw new Error('Format WAV inattendu : ' + chemin);
+  const s = new Float32Array(data.length / 2);
+  for (let i = 0; i < s.length; i++) s[i] = data.readInt16LE(i * 2) / 32768;
+  return s;
+}
+
+function bornesParole(s) {
+  const trame = SR / 100; // 10 ms
+  let premier = -1, dernier = -1;
+  for (let i = 0; i + trame <= s.length; i += trame) {
+    let e = 0; for (let j = i; j < i + trame; j++) e += s[j] * s[j];
+    const db = 10 * Math.log10(e / trame + 1e-12);
+    if (db > -40) { if (premier < 0) premier = i; dernier = i + trame; }
+  }
+  if (premier < 0) throw new Error('Aucune parole détectée dans un clip de synthèse');
+  return [premier, dernier];
+}
+
+function ecrireWav(chemin, s) {
+  const b = Buffer.alloc(44 + s.length * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + s.length * 2, 4); b.write('WAVE', 8);
+  b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(SR, 24); b.writeUInt32LE(SR * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(s.length * 2, 40);
+  for (let i = 0; i < s.length; i++) b.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(s[i] * 32767))), 44 + i * 2);
+  writeFileSync(chemin, b);
+}
+
+const tc = (t, sep) => {
+  const ms = Math.round(t * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
+  return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + sep + String(ms % 1000).padStart(3, '0');
+};
+
+// cwd : ffmpeg écrit le segment d'initialisation HLS (init.mp4) dans le dossier courant, pas à côté de la liste de lecture
+function ffmpeg(args, cwd) { execFileSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', ...args], { stdio: 'inherit', cwd: cwd || sortie }); }
+
+// 1. Synthèse vocale, une réplique par fichier
+rmSync(sortie, { recursive: true, force: true });
+mkdirSync(brut, { recursive: true });
+const liste = REPLIQUES.map(([texte, voix], i) => ({ texte, voix: 'Microsoft ' + voix + ' Desktop', fichier: join(brut, 'r' + String(i + 1).padStart(2, '0') + '.wav') }));
+writeFileSync(join(brut, 'liste.json'), JSON.stringify(liste), 'utf8');
+execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(ici, 'tts.ps1'), '-Liste', join(brut, 'liste.json')], { stdio: 'inherit' });
+
+// 2. Montage de la bande son, avec l'heure exacte de chaque réplique
+const clips = liste.map(it => { const s = lireWav(it.fichier); const [a, b] = bornesParole(s); return s.subarray(a, b); });
+const duree = DEBUT + clips.reduce((t, c) => t + c.length / SR, 0) + PAUSES.reduce((a, b) => a + b, 0) + FIN;
+const piste = new Float32Array(Math.ceil(duree * SR));
+const repliques = [];
+let t = DEBUT;
+clips.forEach((c, i) => {
+  const debut = Math.round(t * SR);
+  piste.set(c, debut);
+  const d = c.length / SR;
+  repliques.push({ n: i + 1, debut: +t.toFixed(3), fin: +(t + d).toFixed(3), texte: REPLIQUES[i][0] });
+  t += d + (PAUSES[i] ?? 0);
+});
+ecrireWav(join(sortie, 'parole.wav'), piste);
+writeFileSync(join(sortie, 'repliques.json'), JSON.stringify({ duree: +(piste.length / SR).toFixed(3), repliques }, null, 2), 'utf8');
+
+// Sous-titres de référence : .srt et .vtt calés sur la voix
+const fins = repliques.map((r, i) => Math.min(r.fin + 0.4, (repliques[i + 1]?.debut ?? Infinity) - 0.1));
+writeFileSync(join(sortie, 'film.srt'), repliques.map((r, i) => `${r.n}\n${tc(r.debut, ',')} --> ${tc(fins[i], ',')}\n${r.texte}\n`).join('\n'), 'utf8');
+writeFileSync(join(sortie, 'film.vtt'), 'WEBVTT\n\n' + repliques.map((r, i) => `${tc(r.debut, '.')} --> ${tc(fins[i], '.')}\n${r.texte}\n`).join('\n'), 'utf8');
+
+// 3. Vidéos : un fond uni (la couleur d'une scène de nuit) et la bande son.
+// La durée du fond est donnée explicitement : « -shortest » ne coupe pas une source lavfi infinie dans le muxeur HLS.
+const dureeTxt = (piste.length / SR).toFixed(3);
+const fond = ['-f', 'lavfi', '-t', dureeTxt, '-i', 'color=c=0x1e1746:s=640x360:r=24'];
+const son = ['-i', join(sortie, 'parole.wav'), '-shortest'];
+const vp9 = ['-c:v', 'libvpx-vp9', '-b:v', '150k', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-g', '48'];
+const h264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'baseline', '-level', '3.0', '-pix_fmt', 'yuv420p', '-g', '48'];
+// Noms relatifs : ffmpeg est lancé dans le dossier du flux
+const hls = () => ['-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4',
+  '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', 'seg%03d.m4s', 'index.m3u8'];
+
+ffmpeg([...fond, ...son, ...vp9, '-c:a', 'libopus', '-b:a', '64k', join(sortie, 'film.webm')]);
+// Son seul en WebM/Opus, en grappes de 2 s : ce que YouTube donne à Chrome (la page de test le découpe n'importe où)
+ffmpeg(['-i', join(sortie, 'parole.wav'), '-c:a', 'libopus', '-b:a', '64k', '-cluster_time_limit', '2000', '-f', 'webm', join(sortie, 'son.webm')]);
+ffmpeg([...fond, ...son, ...h264, '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', join(sortie, 'film.mp4')]);
+
+// HLS « mélangé » : image et son dans les mêmes segments (un seul tampon côté lecteur)
+for (const [nom, video, audio, codecs] of [
+  ['hls-opus', vp9, ['-c:a', 'libopus', '-b:a', '64k'], 'vp09.00.10.08,opus'],
+  ['hls-aac', h264, ['-c:a', 'aac', '-b:a', '96k'], 'avc1.42c01e,mp4a.40.2'],
+]) {
+  const d = join(sortie, nom); mkdirSync(d, { recursive: true });
+  ffmpeg([...fond, ...son, ...video, ...audio, ...hls()], d);
+  writeFileSync(join(d, 'master.m3u8'), `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360,CODECS="${codecs}"\nindex.m3u8\n`, 'utf8');
+}
+
+// HLS « séparé » : le son dans sa propre piste (un tampon audio à part, comme beaucoup de sites)
+{
+  const d = join(sortie, 'hls-separe'); mkdirSync(join(d, 'video'), { recursive: true }); mkdirSync(join(d, 'audio'), { recursive: true });
+  ffmpeg([...fond, ...son, '-an', ...vp9, ...hls()], join(d, 'video'));
+  ffmpeg(['-i', join(sortie, 'parole.wav'), '-c:a', 'libopus', '-b:a', '64k', ...hls()], join(d, 'audio'));
+  writeFileSync(join(d, 'master.m3u8'), '#EXTM3U\n#EXT-X-VERSION:7\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio/index.m3u8"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360,CODECS="vp09.00.10.08,opus",AUDIO="aud"\nvideo/index.m3u8\n', 'utf8');
+}
+
+rmSync(brut, { recursive: true, force: true });
+console.log(`Médias prêts dans ${sortie} : ${repliques.length} répliques, ${(piste.length / SR).toFixed(1)} s.`);

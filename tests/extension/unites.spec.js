@@ -1,0 +1,288 @@
+// Tests unitaires des outils (lecture .srt/.vtt, lignes, Whisper, MP4 fragmenté, son) dans une page simple.
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => { await page.goto('/pages/unites.html'); });
+
+test('Lecture .srt : BOM, fins de ligne Windows, balises, heures, millièmes', async ({ page }) => {
+  const r = await page.evaluate(() => STP.lireSousTitres(
+    '﻿1\r\n00:00:01,600 --> 00:00:04,290\r\n<i>Do you think</i> we can &amp; read?\r\n\r\n' +
+    '2\r\n01:02:03,5 --> 01:02:04,250\r\n{\\an8}En haut de l’écran\r\nDeuxième ligne\r\n\r\n' +
+    '3\r\n00:00:09,000 --> 00:00:08,000\r\nÀ l’envers : ignorée\r\n'));
+  expect(r).toEqual([
+    { debut: 1.6, fin: 4.29, texte: 'Do you think we can & read?' },
+    { debut: 3723.5, fin: 3724.25, texte: 'En haut de l’écran\nDeuxième ligne' },
+  ]);
+});
+
+test('Lecture .vtt : en-tête, NOTE, minutes:secondes, réglages de réplique, identifiants', async ({ page }) => {
+  const r = await page.evaluate(() => STP.lireSousTitres(
+    'WEBVTT - films\n\nNOTE une remarque\nsur deux lignes\n\nintro\n00:05.290 --> 00:07.740 align:start position:10%\n<v Marie>Anywhere.</v> Even <c.jaune>without</c> a file.\n\n' +
+    '00:00:09.940 --> 00:00:11.180\nThen let&#39;s go&nbsp;!\n'));
+  expect(r).toEqual([
+    { debut: 5.29, fin: 7.74, texte: 'Anywhere. Even without a file.' },
+    { debut: 9.94, fin: 11.18, texte: 'Then let\'s go !' },
+  ]);
+});
+
+test('Deux lignes de 42 caractères au plus, équilibrées, coupées après la ponctuation', async ({ page }) => {
+  const r = await page.evaluate(() => ({
+    court: STP.couperLignes('Partout. Même sans fichier.'),
+    long: STP.couperLignes('Le film commence dans cinq minutes, alors prends ta place et tes pop-corn.'),
+    garde: STP.couperLignes('Ligne une\nLigne deux'),
+    vide: STP.couperLignes('   '),
+    fin: STP.finDeTexte('mot '.repeat(40).trim(), 84),
+  }));
+  expect(r.court).toEqual(['Partout. Même sans fichier.']);
+  expect(r.long).toEqual(['Le film commence dans cinq minutes,', 'alors prends ta place et tes pop-corn.']);
+  for (const l of r.long) expect(l.length).toBeLessThanOrEqual(42);
+  expect(r.garde).toEqual(['Ligne une', 'Ligne deux']);
+  expect(r.vide).toEqual([]);
+  expect(r.fin.length).toBeLessThanOrEqual(84);
+  expect(r.fin.startsWith('mot')).toBe(true);
+});
+
+test('Réponse de Whisper → répliques : phrases inventées écartées, débuts calés sur les mots, découpe des longues', async ({ page }) => {
+  const r = await page.evaluate(() => STP.repliquesDepuisWhisper([
+    { start: 0.0, end: 3.2, text: ' Do you think we can read subtitles anywhere?', no_speech_prob: 0.01, avg_logprob: -0.2 },
+    { start: 3.2, end: 6.0, text: " Sous-titres réalisés para la communauté d'Amara.org", no_speech_prob: 0.2, avg_logprob: -0.4 },
+    { start: 6.0, end: 7.0, text: ' Hmm.', no_speech_prob: 0.9, avg_logprob: -1.2 },
+    { start: 7.0, end: 15.0, text: ' The movie begins in five minutes, so grab your seat, bring the popcorn and please stop talking now.', no_speech_prob: 0.01, avg_logprob: -0.3 },
+  ], [
+    { word: 'Do', start: 0.42, end: 0.6 }, { word: 'anywhere', start: 2.4, end: 2.9 },
+    { word: 'The', start: 7.3, end: 7.4 }, { word: 'now', start: 14.1, end: 14.5 },
+  ], 100));
+  expect(r.map((c) => c.texte)).toEqual([
+    'Do you think we can read subtitles anywhere?',
+    'The movie begins in five minutes, so grab your seat,',
+    'bring the popcorn and please stop talking now.',
+  ]);
+  expect(r[0].debut).toBeCloseTo(100.42, 2);      // calé sur le premier mot, décalé de l'heure de l'extrait
+  expect(r[1].debut).toBeCloseTo(107.3, 2);
+  for (let i = 0; i < r.length; i++) {
+    expect(r[i].fin - r[i].debut).toBeGreaterThanOrEqual(0.9);
+    if (r[i + 1]) expect(r[i].fin).toBeLessThanOrEqual(r[i + 1].debut);
+  }
+});
+
+test('MP4 fragmenté : codec, en-tête Opus, heure des échantillons avec le décalage du lecteur', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const lire = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
+    const init = STP.fmp4.lireInit(await lire('/medias/hls-separe/audio/init.mp4'));
+    const seg1 = await lire('/medias/hls-separe/audio/seg001.m4s');
+    const sans = STP.fmp4.lireFragment(seg1, { ...init }, 0);
+    const avec = STP.fmp4.lireFragment(seg1, { ...init }, 10);
+    const aac = STP.fmp4.lireInit(await lire('/medias/hls-aac/init.mp4'));
+    const segAac = STP.fmp4.lireFragment(await lire('/medias/hls-aac/seg002.m4s'), { ...aac }, 0);
+    return {
+      init: { codec: init.codec, canaux: init.canaux, frequence: init.frequence, tete: String.fromCharCode(...init.description.slice(0, 8)), chiffre: init.chiffre },
+      sans: { n: sans.length, premier: sans[0].temps, duree: sans.reduce((s, e) => s + e.duree, 0) },
+      avec: { premier: avec[0].temps },
+      aac: { codec: aac.codec, canaux: aac.canaux, frequence: aac.frequence, premier: segAac[0] && segAac[0].temps, n: segAac.length },
+      estInit: [STP.fmp4.estInit(await lire('/medias/hls-aac/init.mp4')), STP.fmp4.estInit(seg1)],
+    };
+  });
+  expect(r.init).toEqual({ codec: 'opus', canaux: 1, frequence: 48000, tete: 'OpusHead', chiffre: false });
+  expect(r.sans.n).toBeGreaterThan(100);
+  expect(r.sans.premier).toBeGreaterThan(3.9);           // le 2e segment commence vers 4 s
+  expect(r.sans.premier).toBeLessThan(4.1);
+  expect(r.sans.duree).toBeGreaterThan(3.9);
+  expect(r.avec.premier - r.sans.premier).toBeCloseTo(10, 6);   // décalage du lecteur (timestampOffset) appliqué
+  expect(r.aac).toMatchObject({ codec: 'mp4a.40.2', canaux: 1, frequence: 48000 });
+  expect(r.aac.premier).toBeGreaterThan(7.9);            // 3e segment, vers 8 s
+  expect(r.aac.premier).toBeLessThan(8.1);
+  expect(r.estInit).toEqual([true, false]);
+});
+
+test('WebM façon YouTube : lu par morceaux coupés n’importe où, à l’heure exacte, et repris après un trou', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const tout = new Uint8Array(await (await fetch('/medias/son.webm')).arrayBuffer());
+    const lire = (taille, depart = 0) => {
+      const w = new STP.WebmSon(), ech = [];
+      for (let i = depart; i < tout.length; i += taille) ech.push(...w.pousser(tout.subarray(i, Math.min(tout.length, i + taille)), 0));
+      return { w, ech };
+    };
+    const entier = lire(tout.length), petits = lire(997), minuscules = lire(13);
+    // Un trou : l'en-tête, puis on saute 40 000 octets au milieu du flux (comme une mémoire tronquée)
+    const t = new STP.WebmSon(), fin = [];
+    t.pousser(tout.subarray(0, 600), 0); fin.push(...t.pousser(tout.subarray(600, 5000), 0));
+    t.resynchroniser();
+    const apres = t.pousser(tout.subarray(45000), 0);
+    const avec = new STP.WebmSon().pousser(tout, 7);
+    const resume = (e) => ({ n: e.length, premier: e[0] && e[0].temps, dernier: e.length && e[e.length - 1].temps, octets: e.reduce((s, x) => s + x.donnees.length, 0), croissant: e.every((x, i) => !i || x.temps >= e[i - 1].temps) });
+    return {
+      info: { codec: entier.w.info.codec, canaux: entier.w.info.canaux, frequence: entier.w.info.frequence, tete: String.fromCharCode(...entier.w.info.description.slice(0, 8)) },
+      entier: resume(entier.ech), petits: resume(petits.ech), minuscules: resume(minuscules.ech),
+      apres: resume(apres), decale: avec[0].temps - entier.ech[0].temps, duree20: entier.ech[5].duree,
+      enTete: [STP.estEnteteWebm(tout), STP.estEnteteWebm(tout.subarray(100))],
+    };
+  });
+  expect(r.info).toEqual({ codec: 'opus', canaux: 1, frequence: 48000, tete: 'OpusHead' });
+  expect(r.entier.n).toBeGreaterThan(4000);                 // ~101 s en paquets de 20 ms
+  expect(r.entier.dernier).toBeGreaterThan(100);
+  expect(r.entier.croissant).toBe(true);
+  expect(r.duree20).toBeCloseTo(0.02, 6);
+  // Coupé n'importe où (997 ou 13 octets à la fois) : exactement les mêmes paquets
+  expect(r.petits).toEqual(r.entier);
+  expect(r.minuscules).toEqual(r.entier);
+  // Après un trou : on retrouve la grappe suivante, et l'heure reste juste (pas de remise à zéro)
+  expect(r.apres.n).toBeGreaterThan(1000);
+  expect(r.apres.premier).toBeGreaterThan(2);
+  expect(r.apres.croissant).toBe(true);
+  expect(r.decale).toBeCloseTo(7, 6);                        // décalage du lecteur (timestampOffset)
+  expect(r.enTete).toEqual([true, false]);
+});
+
+test('Langue devinée d’après un titre, ponctuation de la reconnaissance gratuite', async ({ page }) => {
+  const r = await page.evaluate(() => ({
+    fr: STP.devinerLangue('Talk-show: Homme, ajuste ton portrait à la vérité afin d’enfanter ta destinée - YouTube'),
+    fr2: STP.devinerLangue('Le royaume de Dieu expliqué simplement'),
+    en: STP.devinerLangue('How to read subtitles anywhere - YouTube'),
+    en2: STP.devinerLangue('The kingdom of God explained'),
+    rien: STP.devinerLangue('2026 - 12345'),
+    p1: STP.ponctuer('je peux être un père je peux être un berger', 'fr'),
+    p2: STP.ponctuer('  Already done!  ', 'en'),
+    p3: STP.ponctuer('', 'fr'),
+    q1: STP.ponctuer('est-ce que tu viens', 'fr'),
+    q2: STP.ponctuer('pourquoi pas', 'fr'),
+    q3: STP.ponctuer('quelle heure est-il', 'fr'),
+    q4: STP.ponctuer('what time is it', 'en'),
+    q5: STP.ponctuer('whatever you say', 'en'),   // « what » au début d'un autre mot : pas une question
+    q6: STP.ponctuer('do you think so', 'en'),
+    q7: STP.ponctuer('pourquoi pas', 'en'),       // les mots de question dépendent de la langue
+    q8: STP.ponctuer('quiconque le sait', 'fr'),  // « qui » au début d'un autre mot : pas une question
+  }));
+  expect(r).toEqual({
+    fr: 'fr', fr2: 'fr', en: 'en', en2: 'en', rien: null,
+    p1: 'Je peux être un père je peux être un berger.', p2: 'Already done!', p3: '',
+    q1: 'Est-ce que tu viens?', q2: 'Pourquoi pas?', q3: 'Quelle heure est-il?', q4: 'What time is it?',
+    q5: 'Whatever you say.', q6: 'Do you think so?', q7: 'Pourquoi pas.', q8: 'Quiconque le sait.',
+  });
+});
+
+test('Typographie : « ? » collé à son mot par une espace fine insécable ; mêmes mots malgré la ponctuation', async ({ page }) => {
+  const r = await page.evaluate(() => ({
+    t1: STP.typo('  Tu viens  ce soir ?  Oui !  '),
+    t2: STP.typo('Il a dit : « non »'),
+    t3: STP.typo('What?  Really.'),
+    m1: STP.mots('Tu viens ce soir ?'),
+    m2: STP.mots('Tu viens ce soir?'),
+    s1: STP.memesMots('Bonjour, le monde.', 'bonjour le monde'),
+    s2: STP.memesMots('Est-ce que tu viens ?', 'est ce que tu viens'),
+    s3: STP.memesMots('Bonjour le monde', 'Bonjour la monde'),
+    s4: STP.memesMots('Je pense que oui.', 'je pense oui'),
+    lignes: STP.couperLignes(STP.typo('Est-ce que tu viendras avec nous au cinéma ce soir ? Oui.')),
+    entier: STP.typo('Est-ce que tu viendras avec nous au cinéma ce soir ? Oui.'),
+  }));
+  expect(r.t1).toBe('Tu viens ce soir\u202F? Oui\u202F!');
+  expect(r.t2).toBe('Il a dit\u202F: «\u202Fnon\u202F»');
+  expect(r.t3).toBe('What? Really.');
+  expect(r.m1).toEqual(['Tu', 'viens', 'ce', 'soir\u202F?']);   // 4 mots, comme sans l'espace
+  expect(r.m2).toHaveLength(4);
+  expect([r.s1, r.s2, r.s3, r.s4]).toEqual([true, true, false, false]);
+  expect(r.lignes).toHaveLength(2);
+  expect(r.lignes.join(' ')).toBe(r.entier);   // coupé aux espaces ordinaires seulement : « soir ? » reste entier
+});
+
+test('Réponse de Whisper → heure de chaque mot, ponctuation comprise, et trous partagés entre voisins', async ({ page }) => {
+  const r = await page.evaluate(() => STP.repliquesDepuisWhisper([
+    { start: 0.0, end: 4.0, text: ' Bonjour, tu viens ce soir ?', no_speech_prob: 0.01, avg_logprob: -0.2 },
+  ], [
+    { word: 'Bonjour', start: 0.5, end: 0.9 }, { word: 'tu', start: 1.0, end: 1.1 },
+    { word: 'ce', start: 2.0, end: 2.2 }, { word: 'soir', start: 2.3, end: 2.8 },   // « viens » manque
+  ], 10));
+  expect(r).toHaveLength(1);
+  const c = r[0];
+  expect(c.texte).toBe('Bonjour, tu viens ce soir\u202F?');
+  expect(c.mots).toHaveLength(5);                     // un temps par mot affiché
+  expect(c.mots[0].t0).toBeCloseTo(10.5, 3);          // « Bonjour, » ← « Bonjour » (sans la virgule)
+  expect(c.mots[1].t0).toBeCloseTo(11.0, 3);
+  expect(c.mots[2].t0).toBeCloseTo(11.1, 3);          // « viens » : entre « tu » (fin 1,1) et « ce » (début 2,0)
+  expect(c.mots[2].t1).toBeCloseTo(12.0, 3);
+  expect(c.mots[3].t0).toBeCloseTo(12.0, 3);
+  expect(c.mots[4].t0).toBeCloseTo(12.3, 3);          // « soir ? » ← « soir »
+  for (let i = 1; i < c.mots.length; i++) expect(c.mots[i].t0).toBeGreaterThanOrEqual(c.mots[i - 1].t0);
+  expect(c.debut).toBeCloseTo(10.5, 3);
+});
+
+test('Écoute en direct : le texte défile ligne par ligne, les mots affichés ne bougent pas', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const mots = 'aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj'.split(' ');
+    const d = new STP.Defilement(14);   // 3 mots de 4 lettres par ligne
+    const vues = [];
+    for (let n = 1; n <= mots.length; n++) vues.push(d.lignes(mots.slice(0, n)).join(' / '));
+    const revise = new STP.Defilement(14);
+    revise.lignes(mots);                       // fenêtre avancée
+    const apresRetour = revise.lignes(['zzzz']);   // phrase recommencée (moins de mots) : on repart du début
+    return { vues, apresRetour };
+  });
+  expect(r.vues).toEqual([
+    'aaaa', 'aaaa bbbb', 'aaaa bbbb cccc', 'aaaa bbbb cccc / dddd', 'aaaa bbbb cccc / dddd eeee', 'aaaa bbbb cccc / dddd eeee ffff',
+    'dddd eeee ffff / gggg', 'dddd eeee ffff / gggg hhhh', 'dddd eeee ffff / gggg hhhh iiii', 'gggg hhhh iiii / jjjj',
+  ]);
+  expect(r.apresRetour).toEqual(['zzzz']);
+});
+
+test('Son : grille à 16 kHz, intervalles, détection de voix, WAV', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const bloc = new Float32Array(960).fill(0.5);
+    const g = STP.versGrille(1.0, 48000, bloc);
+    const iv = new STP.Intervalles();
+    iv.ajouter(0, 10); iv.ajouter(20, 30); iv.ajouter(10, 15); iv.retirer(25, 27);
+    const silence = new Float32Array(16000);
+    const voix = new Float32Array(16000).map((_, i) => 0.2 * Math.sin(i / 3));
+    const wav = STP.wav16(new Float32Array([0, 0.5, -1]));
+    return {
+      grille: { k0: g.k0, n: g.data.length, min: Math.min(...g.data), max: Math.max(...g.data) },
+      intervalles: iv.liste, trou: iv.trou(5), suivant: iv.suivant(16), contient: iv.contenant(26),
+      voix: [STP.voixPresente(silence), STP.voixPresente(voix)],
+      wav: { taille: wav.length, riff: String.fromCharCode(...wav.slice(0, 4)), echantillons: [...new Int16Array(wav.buffer.slice(44))] },
+    };
+  });
+  expect(r.grille).toEqual({ k0: 16000, n: 320, min: 0.5, max: 0.5 });
+  expect(r.intervalles).toEqual([[0, 15], [20, 25], [27, 30]]);
+  expect(r.trou).toBe(15);
+  expect(r.suivant).toBe(20);
+  expect(r.contient).toBeNull();
+  expect(r.voix).toEqual([false, true]);
+  expect(r.wav).toEqual({ taille: 50, riff: 'RIFF', echantillons: [0, 16384, -32767] });
+});
+
+test('Recalage (calcul seul, sur la vraie voix du film) : décalages et vitesses retrouvés au centième ; un fichier sans rapport est refusé', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const wav = new DataView(await (await fetch('/medias/parole.wav')).arrayBuffer());
+    let p = 12, sr = 16000, debut = 0, taille = 0;
+    while (p + 8 <= wav.byteLength) {
+      const id = String.fromCharCode(wav.getUint8(p), wav.getUint8(p + 1), wav.getUint8(p + 2), wav.getUint8(p + 3)), t = wav.getUint32(p + 4, true);
+      if (id === 'fmt ') sr = wav.getUint32(p + 12, true);
+      if (id === 'data') { debut = p + 8; taille = t; break; }
+      p += 8 + t + (t % 2);
+    }
+    const n = Math.floor(taille / 2), mono = new Float32Array(n);
+    for (let i = 0; i < n; i++) mono[i] = wav.getInt16(debut + i * 2, true) / 32768;
+    const voix = (de, a) => {   // le son de de à a secondes, par morceaux de 0,7 s comme le décodeur
+      const v = new STP.Voix();
+      for (let t = de; t < a; t += 0.7) {
+        const i0 = Math.floor(t * sr), i1 = Math.min(n, Math.floor(Math.min(a, t + 0.7) * sr));
+        const g = STP.versGrille(i0 / sr, sr, mono.subarray(i0, i1));
+        if (g) v.ajouterBloc(g.k0, g.data);
+      }
+      return v;
+    };
+    const vraies = STP.lireSousTitres(await (await fetch('/medias/film.srt')).text());
+    const fichier = (a, b) => vraies.map((c) => ({ ...c, debut: (c.debut - b) / a, fin: (c.fin - b) / a }));
+    const tout = voix(0, 101.3), debut30 = voix(0, 30);
+    const cas = [[tout, 1, 0], [tout, 1, -2.4], [tout, 1, 7.1], [tout, 23.976 / 25, 0.9], [tout, 25 / 23.976, -1.3], [debut30, 1, -2.4]]
+      .map(([v, a, b]) => { const x = STP.aligner(v, fichier(a, b)); return x && { a, b, echelle: x.echelle, decalage: x.decalage }; });
+    let graine = 11, t = 2;
+    const hasard = () => ((graine = (graine * 16807) % 2147483647) / 2147483647);
+    const auHasard = vraies.map((c) => { const d = c.fin - c.debut, x = { debut: t, fin: t + d }; t += d + 0.5 + hasard() * 6; return x; });
+    return { cas, hasard: STP.aligner(tout, auHasard, { detail: true }), silence: STP.aligner(voix(0, 1), vraies, { detail: true }) };
+  });
+  for (const c of r.cas) {
+    expect(c).not.toBeNull();
+    expect(c.echelle).toBeCloseTo(c.a, 6);
+    expect(Math.abs(c.decalage - c.b)).toBeLessThanOrEqual(0.05);
+  }
+  expect(r.hasard.ok).toBe(false);   // des répliques sans rapport avec le son : on ne déplace rien
+  expect(r.silence).toMatchObject({ ok: false, raison: 'peu de son' });
+});

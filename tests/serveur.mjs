@@ -1,0 +1,184 @@
+// Serveur de test : pages, médias, hls.js, fichiers de l'extension, et une imitation de l'API de Groq.
+// Deux adresses = deux sites différents : http://127.0.0.1:4791 et http://localhost:4791.
+import http from 'node:http';
+import { createReadStream, statSync, existsSync } from 'node:fs';
+import { join, extname, normalize, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ici = dirname(fileURLToPath(import.meta.url));
+const racine = join(ici, '..');
+export const PORT = +(process.env.PORT || 4791);
+
+const DOSSIERS = {
+  '/pages/': join(ici, 'pages'),
+  '/medias/': join(ici, 'medias'),
+  '/ext/': join(racine, 'extension'),
+};
+const FICHIERS = { '/vendor/hls.min.js': join(racine, 'node_modules', 'hls.js', 'dist', 'hls.min.js') };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.m3u8': 'application/vnd.apple.mpegurl',
+  '.m4s': 'video/iso.segment', '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav',
+  '.srt': 'text/plain; charset=utf-8', '.vtt': 'text/vtt; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
+};
+
+// Journal des appels faits à la fausse API (lu par les tests)
+const journal = [];
+
+function servirFichier(req, res, chemin, enPlus = {}) {
+  let st;
+  try { st = statSync(chemin); } catch { res.writeHead(404).end('Introuvable'); return; }
+  if (!st.isFile()) { res.writeHead(404).end('Introuvable'); return; }
+  const type = TYPES[extname(chemin).toLowerCase()] || 'application/octet-stream';
+  const entetes = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', ...enPlus };
+  const plage = req.headers.range && /bytes=(\d*)-(\d*)/.exec(req.headers.range);
+  if (plage) {
+    const debut = plage[1] ? +plage[1] : 0, fin = plage[2] ? Math.min(+plage[2], st.size - 1) : st.size - 1;
+    if (debut >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }).end(); return; }
+    res.writeHead(206, { ...entetes, 'Content-Range': `bytes ${debut}-${fin}/${st.size}`, 'Content-Length': fin - debut + 1 });
+    createReadStream(chemin, { start: debut, end: fin }).pipe(res);
+    return;
+  }
+  res.writeHead(200, { ...entetes, 'Content-Length': st.size });
+  createReadStream(chemin).pipe(res);
+}
+
+function lireCorps(req) {
+  return new Promise((ok, ko) => { const morceaux = []; req.on('data', c => morceaux.push(c)); req.on('end', () => ok(Buffer.concat(morceaux))); req.on('error', ko); });
+}
+
+function lireMultipart(corps, typeContenu) {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(typeContenu || '');
+  if (!m) return {};
+  const sep = Buffer.from('--' + (m[1] || m[2]));
+  const champs = {};
+  let p = corps.indexOf(sep);
+  while (p >= 0) {
+    const suivant = corps.indexOf(sep, p + sep.length);
+    if (suivant < 0) break;
+    const partie = corps.subarray(p + sep.length + 2, suivant - 2); // retire \r\n de part et d'autre
+    const finEntetes = partie.indexOf('\r\n\r\n');
+    if (finEntetes > 0) {
+      const entetes = partie.subarray(0, finEntetes).toString('utf8');
+      const nom = /name="([^"]+)"/.exec(entetes)?.[1];
+      const contenu = partie.subarray(finEntetes + 4);
+      if (nom) {
+        if (/filename=/.test(entetes)) champs[nom] = contenu;
+        else (champs[nom] = champs[nom] === undefined ? contenu.toString('utf8') : [].concat(champs[nom], contenu.toString('utf8')));
+      }
+    }
+    p = suivant;
+  }
+  return champs;
+}
+
+// Détecte les moments où quelqu'un parle dans un WAV 16 bits mono (trames de 20 ms).
+function zonesDeParole(wav) {
+  if (!wav || wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF') return { duree: 0, zones: [] };
+  let p = 12, taux = 16000, data = null;
+  while (p + 8 <= wav.length) {
+    const id = wav.toString('ascii', p, p + 4), taille = wav.readUInt32LE(p + 4);
+    if (id === 'fmt ') taux = wav.readUInt32LE(p + 12);
+    if (id === 'data') { data = wav.subarray(p + 8, Math.min(wav.length, p + 8 + taille)); break; }
+    p += 8 + taille + (taille % 2);
+  }
+  if (!data) return { duree: 0, zones: [] };
+  const n = Math.floor(data.length / 2), trame = Math.round(taux * 0.02), zones = [];
+  let cours = null;
+  for (let i = 0; i + trame <= n; i += trame) {
+    let e = 0; for (let j = i; j < i + trame; j++) { const v = data.readInt16LE(j * 2) / 32768; e += v * v; }
+    const parle = 10 * Math.log10(e / trame + 1e-12) > -35, t = i / taux;
+    if (parle) { if (cours && t - cours.fin <= 0.35) cours.fin = t + 0.02; else { cours = { debut: t, fin: t + 0.02 }; zones.push(cours); } }
+  }
+  return { duree: n / taux, zones: zones.filter(z => z.fin - z.debut >= 0.2) };
+}
+
+function json(res, code, objet) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' });
+  res.end(JSON.stringify(objet));
+}
+
+// /groq-nn/ : la même API, mais Whisper « entend » le premier extrait en norvégien (comme un passage de musique
+// mal reconnu), puis du français. Sert à vérifier qu'une langue mal entendue ne déclenche pas de traduction.
+let appelsNn = 0;
+// /groq-en/ : pareil, mais le premier extrait est « entendu » en anglais (l'intro musicale d'un film français).
+function langueEntendue(chemin, imposee) {
+  if (imposee) return { fr: 'french', en: 'english' }[imposee] || imposee;
+  if (chemin.startsWith('/groq-nn/')) return appelsNn++ === 0 ? 'nynorsk' : 'french';
+  if (chemin.startsWith('/groq-en/')) return appelsNn++ === 0 ? 'english' : 'french';
+  return 'english';
+}
+
+async function fausseApi(req, res, chemin) {
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST' }).end(); return; }
+  if (req.headers.authorization !== 'Bearer gsk_test') { json(res, 401, { error: { message: 'Invalid API Key', code: 'invalid_api_key' } }); return; }
+  if (chemin.endsWith('/models')) { json(res, 200, { data: [{ id: 'whisper-large-v3-turbo' }, { id: 'llama-3.3-70b-versatile' }] }); return; }
+  if (chemin.endsWith('/audio/transcriptions')) {
+    const champs = lireMultipart(await lireCorps(req), req.headers['content-type']);
+    const { duree, zones } = zonesDeParole(champs.file);
+    const segments = zones.map((z, i) => ({ id: i, seek: 0, start: +z.debut.toFixed(2), end: +z.fin.toFixed(2), text: ` Réplique entendue ${i + 1}.`, tokens: [], temperature: 0, avg_logprob: -0.2, compression_ratio: 1.1, no_speech_prob: 0.02 }));
+    const words = zones.flatMap((z, i) => { const d = (z.fin - z.debut) / 3; return ['Réplique', 'entendue', `${i + 1}.`].map((w, k) => ({ word: w, start: +(z.debut + k * d).toFixed(2), end: +(z.debut + (k + 1) * d).toFixed(2) })); });
+    const langue = langueEntendue(chemin, champs.language);
+    journal.push({ type: 'transcription', quand: Date.now(), duree: +duree.toFixed(2), zones: zones.length, modele: champs.model, langue: champs.language || null, entendue: langue });
+    json(res, 200, { task: 'transcribe', language: langue, duration: duree, text: segments.map(s => s.text).join(''), segments, words });
+    return;
+  }
+  if (chemin.endsWith('/chat/completions')) {
+    const corps = JSON.parse((await lireCorps(req)).toString('utf8') || '{}');
+    const dernier = [...(corps.messages || [])].reverse().find(m => m.role === 'user');
+    let demande = {}; try { demande = JSON.parse(dernier?.content || '{}'); } catch { /* texte libre */ }
+    if (demande.ponctuer) {
+      // Fausse ponctuation : majuscule, virgule après le 4e mot (phrases longues), « ? » (à la française, après une
+      // espace) ou « . » à la fin — mêmes mots. Répond après 400 ms, comme un vrai modèle : la version rapide de
+      // l'extension a le temps de s'afficher avant d'être remplacée.
+      const mots = String(demande.texte || '').trim().split(/\s+/);
+      if (mots.length > 7) mots[3] += ',';
+      // Un vrai modèle « corrige » parfois des mots : ici « neuf heures » devient « 21 h » (autant de mots),
+      // réponse que l'extension doit refuser
+      let texte = mots.join(' ').replace('neuf heures', '21 h');
+      texte = texte.charAt(0).toUpperCase() + texte.slice(1) + (/^est-ce/i.test(texte) ? ' ?' : '.');
+      await new Promise((ok) => setTimeout(ok, 400));
+      journal.push({ type: 'ponctuation', quand: Date.now(), modele: corps.model, langue: demande.langue || null, texte });
+      json(res, 200, { choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ texte }) }, finish_reason: 'stop' }] });
+      return;
+    }
+    // Même nombre de mots que l'original (« [fr]Réplique entendue 1. »)
+    const lignes = (demande.lignes || []).map(l => `[${demande.cible || '?'}]${l}`);
+    journal.push({ type: 'traduction', quand: Date.now(), lignes: lignes.length, modele: corps.model, cible: demande.cible || null });
+    json(res, 200, { choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ lignes }) }, finish_reason: 'stop' }] });
+    return;
+  }
+  json(res, 404, { error: { message: 'Route inconnue' } });
+}
+
+export function demarrer(port = PORT) {
+  const serveur = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://x');
+      const chemin = decodeURIComponent(url.pathname);
+      if (chemin === '/__sante') { res.writeHead(200).end('ok'); return; }
+      if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; } json(res, 200, copie); return; }
+      if (/^\/groq(-nn|-en)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
+      // Le lecteur de test, servi avec les règles d'écriture strictes de YouTube (Trusted Types)
+      if (chemin === '/pages/video-tt.html') { servirFichier(req, res, join(ici, 'pages', 'video.html'), { 'Content-Security-Policy': "require-trusted-types-for 'script'" }); return; }
+      if (FICHIERS[chemin]) { servirFichier(req, res, FICHIERS[chemin]); return; }
+      for (const [prefixe, dossier] of Object.entries(DOSSIERS)) {
+        if (chemin.startsWith(prefixe)) {
+          const cible = normalize(join(dossier, chemin.slice(prefixe.length)));
+          if (!cible.startsWith(dossier)) { res.writeHead(403).end(); return; }
+          servirFichier(req, res, cible);
+          return;
+        }
+      }
+      res.writeHead(404).end('Introuvable');
+    } catch (e) {
+      res.writeHead(500).end(String(e && e.stack || e));
+    }
+  });
+  return new Promise(ok => serveur.listen(port, () => ok(serveur)));
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === normalize(process.argv[1])) {
+  demarrer().then(() => console.log(`Serveur de test : http://127.0.0.1:${PORT}/pages/ (et http://localhost:${PORT})`));
+  if (!existsSync(join(ici, 'medias', 'repliques.json'))) console.warn('Médias absents : lance « npm run medias ».');
+}

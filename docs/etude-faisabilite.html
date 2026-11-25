@@ -1,0 +1,1087 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"></head><body><title>Sous-titres partout</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* Mise en page : une salle sombre et un écran. L'image du film ouvre la page, puis une colonne de lecture et quelques bandes larges pour les grilles. */
+:root {
+  --bg: #F3F5FA;
+  --surface: #FFFFFF;
+  --surface-2: #E9EDF5;
+  --ink: #0D1424;
+  --ink-2: #4A5468;
+  --line: #D6DCE8;
+  --primary: #0078FF;
+  --primary-strong: #0056D6;
+  --primary-soft: #E3EFFF;
+  --gradient-primary: linear-gradient(135deg, #00C6FF 0%, #0078FF 100%);
+  --shadow-primary: 0 10px 20px rgba(0, 120, 255, .28);
+  --on-primary: #FFFFFF;
+  --sub: #FFD23F;
+  --sub-ink: #1A1400;
+  --voice: #8C97AD;
+  --ok: #0B7A4E;  --ok-soft: #DDF5EA;
+  --warn: #8A5A00; --warn-soft: #FFF1CC;
+  --no: #B4183F;  --no-soft: #FFE1E8;
+  --shadow: 0 1px 2px rgba(13, 20, 36, .05), 0 10px 28px rgba(13, 20, 36, .06);
+  /* La scène du film : la même image dans les deux thèmes */
+  --scene-glass: rgba(14, 18, 34, .58);
+  --scene-line: rgba(255, 255, 255, .18);
+  --scene-track: rgba(255, 255, 255, .10);
+  --scene-ink: #FFFFFF;
+  --scene-ink-2: rgba(255, 255, 255, .74);
+  --scene-shadow: #000000;
+  --scene-ok: #45D89E;
+  --font-display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --fs-hero: clamp(2.3rem, 1.3rem + 3.8vw, 4.4rem);
+  --fs-h2: clamp(1.7rem, 1.2rem + 1.7vw, 2.5rem);
+  --fs-h3: 1.15rem;
+  --fs-body: 1.0625rem;
+  --fs-small: .875rem;
+  --radius: 22px;
+  --radius-sm: 14px;
+  --wrap: 1120px;
+  --measure: 68ch;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0A0E1A; --surface: #111829; --surface-2: #182137; --ink: #ECF0F8; --ink-2: #A3AEC4; --line: #253149;
+    --primary: #3D9BFF; --primary-strong: #8CC4FF; --primary-soft: #14294A;
+    --gradient-primary: linear-gradient(135deg, #22D3FF 0%, #2F8CFF 100%); --shadow-primary: 0 10px 24px rgba(47, 140, 255, .30);
+    --on-primary: #FFFFFF; --sub: #FFD23F; --sub-ink: #1A1400; --voice: #6B7790;
+    --ok: #45D89E; --ok-soft: #0F2E22; --warn: #FFC94D; --warn-soft: #33270A; --no: #FF7A96; --no-soft: #3A1420;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 12px 32px rgba(0, 0, 0, .30);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0A0E1A; --surface: #111829; --surface-2: #182137; --ink: #ECF0F8; --ink-2: #A3AEC4; --line: #253149;
+  --primary: #3D9BFF; --primary-strong: #8CC4FF; --primary-soft: #14294A;
+  --gradient-primary: linear-gradient(135deg, #22D3FF 0%, #2F8CFF 100%); --shadow-primary: 0 10px 24px rgba(47, 140, 255, .30);
+  --on-primary: #FFFFFF; --sub: #FFD23F; --sub-ink: #1A1400; --voice: #6B7790;
+  --ok: #45D89E; --ok-soft: #0F2E22; --warn: #FFC94D; --warn-soft: #33270A; --no: #FF7A96; --no-soft: #3A1420;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 12px 32px rgba(0, 0, 0, .30);
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--fs-body)/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--primary-strong); text-underline-offset: .18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+p, ul, ol, h1, h2, h3, figure { margin: 0; }
+.wrap { max-width: var(--wrap); margin-inline: auto; width: 100%; }
+.prose { max-width: var(--measure); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+main { display: grid; gap: clamp(72px, 9vw, 120px); padding-block: clamp(28px, 5vw, 56px) 88px; }
+.eyebrow { font: 600 .76rem/1.2 var(--font-body); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
+h1, h2 { font-family: var(--font-display); font-stretch: 82%; letter-spacing: -.022em; text-wrap: balance; }
+h1 { font-weight: 850; font-size: var(--fs-hero); line-height: .98; max-width: 17em; }
+h2 { font-weight: 820; font-size: var(--fs-h2); line-height: 1.04; }
+h3 { font: 700 var(--fs-h3)/1.3 var(--font-body); letter-spacing: -.005em; text-wrap: balance; }
+.muted { color: var(--ink-2); }
+.small { font-size: var(--fs-small); }
+
+/* ---------- Ouverture ---------- */
+.opening { display: grid; gap: clamp(24px, 3.5vw, 40px); }
+.hero { display: grid; gap: 18px; }
+.lead { font-size: clamp(1.08rem, 1rem + .45vw, 1.3rem); line-height: 1.55; max-width: 62ch; }
+
+.stage { display: grid; gap: 12px; }
+.stage-grid { display: grid; gap: 12px; }
+.frame {
+  position: relative; border-radius: var(--radius); overflow: hidden; aspect-ratio: 16 / 9; max-width: 100%;
+  background: linear-gradient(#060A20, #1E1746 40%, #6E2C5C 58%, #D86A5A 68%, #04050C 70%);
+  box-shadow: 0 30px 60px -24px rgba(8, 10, 30, .5);
+  isolation: isolate;
+}
+@media (min-width: 1080px) { .frame { aspect-ratio: 2 / 1; } }
+.frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.chip-live {
+  position: absolute; top: 14px; left: 14px; z-index: 1;
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px;
+  background: var(--scene-glass); border: 1px solid var(--scene-line); color: var(--scene-ink);
+  font: 600 .76rem/1 var(--font-body); letter-spacing: .02em;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.chip-live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--scene-ok); box-shadow: 0 0 0 4px rgba(69, 216, 158, .22); }
+.subtitle {
+  position: absolute; z-index: 1; left: 50%; bottom: 15%; transform: translateX(-50%);
+  width: max-content; max-width: 92%;
+  display: grid; justify-items: center; gap: .06em;
+  font: 600 clamp(.88rem, .5rem + 1.5vw, 1.55rem)/1.28 var(--font-body);
+  color: var(--scene-ink); text-align: center;
+  text-shadow: 0 0 2px var(--scene-shadow), 0 0 3px var(--scene-shadow), 0 2px 6px var(--scene-shadow);
+  transition: opacity .25s ease;
+}
+.subtitle.off { opacity: 0; }
+.scrub {
+  position: absolute; z-index: 1; left: 14px; right: 14px; bottom: 10px;
+  display: flex; align-items: center; gap: 10px;
+  font: 500 .7rem/1 var(--font-mono); color: var(--scene-ink-2); font-variant-numeric: tabular-nums;
+}
+.scrub .bar { flex: 1; height: 4px; border-radius: 4px; background: var(--scene-track); overflow: hidden; }
+.scrub .bar i { display: block; width: 10.7%; height: 100%; background: var(--scene-ink); }
+
+.panel {
+  --p-bg: var(--surface); --p-ink: var(--ink); --p-ink-2: var(--ink-2); --p-line: var(--line); --p-track: var(--surface-2);
+  background: var(--p-bg); color: var(--p-ink); border: 1px solid var(--p-line); border-radius: var(--radius);
+  padding: 16px; display: grid; gap: 14px; box-shadow: var(--shadow); min-width: 0;
+}
+@media (min-width: 860px) {
+  .stage-grid > .frame, .stage-grid > .panel { grid-area: 1 / 1; }
+  .stage-grid > .panel {
+    justify-self: end; align-self: start; width: 292px; margin: 16px; z-index: 2;
+    --p-bg: var(--scene-glass); --p-ink: var(--scene-ink); --p-ink-2: var(--scene-ink-2); --p-line: var(--scene-line); --p-track: var(--scene-track);
+    -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
+    box-shadow: 0 24px 48px rgba(0, 0, 0, .35);
+  }
+}
+.p-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.p-title { font: 700 1rem/1.2 var(--font-body); }
+.p-row { border: 0; margin: 0; padding: 0; min-width: 0; }
+.p-label { display: block; font: 600 .68rem/1.2 var(--font-body); letter-spacing: .12em; text-transform: uppercase; color: var(--p-ink-2); padding: 0; margin: 0 0 8px; }
+.p-note { margin-top: 8px; font-size: .8rem; line-height: 1.4; color: var(--p-ink-2); }
+
+.seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--p-track, var(--surface-2)); }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.seg label {
+  display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px 10px; border-radius: 10px;
+  font: 600 .86rem/1.15 var(--font-body); color: var(--p-ink-2, var(--ink-2)); cursor: pointer; text-align: center;
+  transition: background .15s ease, color .15s ease;
+}
+.seg label:hover { color: var(--p-ink, var(--ink)); }
+.seg input:checked + label { background: var(--gradient-primary); color: var(--on-primary); box-shadow: var(--shadow-primary); }
+.seg input:focus-visible + label { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+.switch { width: 56px; height: 44px; border: 0; padding: 0; background: transparent; cursor: pointer; display: inline-grid; place-items: center; border-radius: 999px; }
+.switch .track { width: 52px; height: 30px; border-radius: 999px; background: var(--p-track); display: flex; align-items: center; padding: 3px; transition: background .2s ease; }
+.switch .knob { width: 24px; height: 24px; border-radius: 50%; background: var(--on-primary); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s ease; }
+.switch[aria-checked="true"] .track { background: var(--gradient-primary); }
+.switch[aria-checked="true"] .knob { transform: translateX(22px); }
+.nudge { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 6px; }
+.nudge button { height: 44px; border-radius: 12px; border: 1px solid var(--p-line); background: transparent; color: var(--p-ink); font: 600 1.2rem/1 var(--font-body); cursor: pointer; }
+.nudge button:active { transform: scale(.96); }
+.nudge output { text-align: center; font: 600 1rem/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.caption { font-size: var(--fs-small); color: var(--ink-2); max-width: 80ch; }
+
+/* ---------- Sections ---------- */
+.sec { display: grid; gap: 28px; }
+.sec-head { display: grid; gap: 12px; max-width: var(--measure); }
+.stack { display: grid; gap: 16px; }
+
+.verdict { display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (min-width: 860px) { .verdict { grid-template-columns: repeat(3, 1fr); } }
+.v-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; display: grid; gap: 16px; align-content: start; box-shadow: var(--shadow); min-width: 0; }
+.v-tag { display: inline-flex; align-items: center; gap: 8px; justify-self: start; padding: 7px 13px 7px 9px; border-radius: 999px; font: 700 .82rem/1 var(--font-body); }
+.v-ok .v-tag { background: var(--ok-soft); color: var(--ok); }
+.v-warn .v-tag { background: var(--warn-soft); color: var(--warn); }
+.v-no .v-tag { background: var(--no-soft); color: var(--no); }
+.v-card ul, .clean { list-style: none; padding: 0; display: grid; gap: 10px; }
+.v-card li, .dots li { position: relative; padding-left: 18px; line-height: 1.5; }
+.v-card li::before, .dots li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .35; }
+.dots { list-style: none; padding: 0; display: grid; gap: 10px; }
+.toc { display: flex; flex-wrap: wrap; gap: 8px; }
+.toc a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none;
+  font: 600 var(--fs-small)/1 var(--font-body);
+}
+.toc a:hover { border-color: var(--primary); color: var(--primary-strong); }
+
+/* Netflix */
+.nf-grid { display: grid; gap: 24px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 900px) { .nf-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 36px; } }
+.srt {
+  margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 18px 20px; font: 500 .9rem/1.65 var(--font-mono); white-space: pre; overflow-x: auto; color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.srt .n { color: var(--ink-2); }
+.srt .tc { color: var(--primary-strong); }
+.srt .ar { color: var(--ink-2); }
+@media (max-width: 520px) { .srt { font-size: .8rem; padding: 14px 16px; } }
+figure.code { display: grid; gap: 10px; min-width: 0; }
+figure.code figcaption { font-size: var(--fs-small); color: var(--ink-2); }
+.spec-wrap { display: grid; gap: 12px; min-width: 0; }
+.spec { margin: 0; display: grid; grid-template-columns: minmax(0, 10.5rem) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.spec dt, .spec dd { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.spec dt { font-weight: 600; color: var(--ink-2); font-size: var(--fs-small); padding-right: 16px; }
+.spec dd { font-variant-numeric: tabular-nums; }
+.spec dd b { font-family: var(--font-display); font-stretch: 88%; font-weight: 800; font-size: 1.18rem; }
+@media (max-width: 520px) { .spec { grid-template-columns: 1fr; } .spec dt { border-bottom: 0; padding-bottom: 0; } .spec dd { padding-top: 4px; } }
+.two { display: grid; gap: 24px; grid-template-columns: 1fr; }
+@media (min-width: 860px) { .two { grid-template-columns: 1fr 1fr; gap: 40px; } }
+.two > div { display: grid; gap: 10px; align-content: start; min-width: 0; }
+
+/* Le labo du décalage */
+.lab { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(16px, 3vw, 28px); display: grid; gap: 22px; box-shadow: var(--shadow); min-width: 0; }
+.lab-controls { display: grid; gap: 14px; }
+.lab .seg { max-width: 660px; }
+@media (max-width: 600px) { .lab .seg { grid-auto-flow: row; } }
+.lab-why { color: var(--ink-2); max-width: 72ch; min-height: 3.2em; }
+.lab-moment { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; max-width: 760px; }
+.lab-moment label { font-weight: 600; font-size: var(--fs-small); }
+.lab-moment output { font: 600 .95rem/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+input[type="range"] { width: 100%; height: 44px; accent-color: var(--primary); margin: 0; }
+@media (max-width: 520px) { .lab-moment { grid-template-columns: 1fr auto; } .lab-moment input { grid-column: 1 / -1; grid-row: 2; } }
+.tracks { position: relative; display: grid; gap: 6px; padding-top: 26px; }
+.lane-label { font: 600 .7rem/1.2 var(--font-body); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
+.track { position: relative; height: 42px; border-radius: 10px; background: var(--surface-2); overflow: hidden; margin-bottom: 8px; }
+.blk { position: absolute; top: 6px; bottom: 6px; border-radius: 6px; display: flex; align-items: center; padding: 0 6px; font: 600 .7rem/1 var(--font-mono); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
+.blk-voice { background: color-mix(in srgb, var(--voice) 40%, transparent); color: var(--ink); }
+.blk-sub { background: var(--sub); color: var(--sub-ink); }
+.blk.now { box-shadow: inset 0 0 0 2px var(--ink); }
+.track.anim .blk { transition: left .7s cubic-bezier(.2, .75, .2, 1), width .7s cubic-bezier(.2, .75, .2, 1); }
+.playhead { position: absolute; top: 0; bottom: 24px; left: 50%; width: 2px; margin-left: -1px; background: var(--primary); pointer-events: none; }
+.playhead span { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 3px 7px; border-radius: 6px; background: var(--primary-soft); color: var(--primary-strong); font: 700 .66rem/1 var(--font-body); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.ruler { display: flex; justify-content: space-between; font: 500 .7rem/1 var(--font-mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.lab-readout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px; border-top: 1px solid var(--line); padding-top: 20px; }
+.readout-text { display: grid; gap: 6px; min-width: 0; flex: 1 1 320px; }
+.big { font-family: var(--font-display); font-stretch: 84%; font-weight: 850; font-size: clamp(1.8rem, 1.3rem + 2vw, 2.6rem); line-height: 1; font-variant-numeric: tabular-nums; }
+.big.is-ok { color: var(--ok); }
+.big.is-bad { color: var(--no); }
+.btn-primary {
+  min-height: 48px; padding: 0 22px; border: 0; border-radius: 14px; cursor: pointer;
+  background: var(--gradient-primary); color: var(--on-primary); box-shadow: var(--shadow-primary);
+  font: 700 1rem/1 var(--font-body); transition: transform .12s ease;
+}
+.btn-primary:hover { transform: translateY(-1px); }
+.btn-primary:active { transform: scale(.97); }
+
+/* IA */
+.powers { display: grid; gap: 28px; grid-template-columns: 1fr; }
+@media (min-width: 860px) { .powers { grid-template-columns: repeat(3, 1fr); gap: 36px; } }
+.power { display: grid; gap: 10px; align-content: start; }
+.ico { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary-strong); }
+.sub-block { display: grid; gap: 18px; }
+.timing { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 10px 16px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; min-width: 0; }
+.t-label { font-weight: 700; font-size: var(--fs-small); }
+.t-track { position: relative; height: 64px; border-radius: 10px; background: var(--surface-2); }
+.t-voice, .t-text { position: absolute; height: 22px; border-radius: 6px; display: flex; align-items: center; padding: 0 8px; font: 600 .72rem/1 var(--font-body); white-space: nowrap; overflow: hidden; }
+.t-voice { top: 7px; background: color-mix(in srgb, var(--voice) 45%, transparent); color: var(--ink); }
+.t-text { bottom: 7px; background: var(--sub); color: var(--sub-ink); }
+.t-scale { grid-column: 2; display: flex; justify-content: space-between; font: 500 .7rem/1 var(--font-mono); color: var(--ink-2); }
+@media (max-width: 560px) { .timing { grid-template-columns: 1fr; } .t-scale { grid-column: 1; } }
+.buffer { display: grid; gap: 10px; }
+.b-bar { display: flex; height: 54px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+.b-bar > span { display: flex; align-items: center; justify-content: center; padding: 0 8px; font: 600 .76rem/1.2 var(--font-body); text-align: center; min-width: 0; }
+.b-seen { flex: 34 1 0; background: var(--surface-2); color: var(--ink-2); }
+.b-now { flex: 0 0 4px; padding: 0 !important; background: var(--primary); }
+.b-mem { flex: 26 1 0; background: var(--sub); color: var(--sub-ink); }
+.b-next { flex: 40 1 0; color: var(--ink-2); background: repeating-linear-gradient(135deg, transparent 0 8px, var(--surface-2) 8px 10px); }
+.callout { border-left: 3px solid var(--warn); padding: 4px 0 4px 16px; max-width: var(--measure); }
+
+/* Existant */
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+table.tbl { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.tbl th, .tbl td { text-align: left; vertical-align: top; padding: 16px 18px; border-bottom: 1px solid var(--line); line-height: 1.5; }
+.tbl thead th { font: 600 .7rem/1.2 var(--font-body); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); background: var(--surface-2); }
+.tbl tbody th { font-weight: 700; width: 24%; }
+.tbl tbody tr:last-child th, .tbl tbody tr:last-child td { border-bottom: 0; }
+@media (max-width: 720px) {
+  .tbl thead { display: none; }
+  .tbl, .tbl tbody, .tbl tr, .tbl th, .tbl td { display: block; width: auto; }
+  .tbl tbody tr { padding: 16px; border-bottom: 1px solid var(--line); }
+  .tbl tbody tr:last-child { border-bottom: 0; }
+  .tbl tbody th { padding: 0 0 8px; border: 0; width: auto; }
+  .tbl td { padding: 8px 0 0; border: 0; }
+  .tbl td::before { content: attr(data-label); display: block; font: 600 .68rem/1.5 var(--font-body); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
+}
+
+/* Solution */
+.flow { list-style: none; padding: 0; display: grid; gap: 14px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .flow { grid-template-columns: repeat(4, 1fr); gap: 22px; } }
+.flow li { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 18px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.num { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary-strong); font: 700 .85rem/1 var(--font-mono); }
+.flow li:not(:last-child)::after { content: "↓"; position: absolute; left: 50%; bottom: -14px; transform: translate(-50%, 50%); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--ink-2); font: 700 .9rem/1 var(--font-body); z-index: 1; }
+@media (min-width: 900px) { .flow li:not(:last-child)::after { content: "→"; left: auto; right: -11px; top: 50%; bottom: auto; transform: translate(50%, -50%); } }
+.modes { display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (min-width: 760px) { .modes { grid-template-columns: 1fr 1fr; } }
+.mode { border-radius: var(--radius); padding: 22px; display: grid; gap: 10px; align-content: start; border: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.mode-pro { background: linear-gradient(135deg, var(--primary-soft), var(--surface) 72%); border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); }
+.tag { display: inline-flex; justify-self: start; align-items: center; padding: 4px 10px; border-radius: 999px; font: 600 .74rem/1.3 var(--font-body); background: var(--surface-2); color: var(--ink-2); }
+.tag-proof { background: var(--warn-soft); color: var(--warn); }
+
+/* Pour qui */
+.personas { display: grid; gap: 28px; grid-template-columns: 1fr; }
+@media (min-width: 860px) { .personas { grid-template-columns: repeat(3, 1fr); gap: 36px; } }
+.persona { border-top: 2px solid var(--ink); padding-top: 16px; display: grid; gap: 10px; align-content: start; }
+.persona q { display: block; font-style: italic; color: var(--ink); quotes: "«\00A0" "\00A0»"; }
+
+/* Plan */
+.proto { background: var(--warn-soft); border-radius: var(--radius); padding: 20px 22px; display: grid; gap: 10px; max-width: 760px; }
+.proto h3 { color: var(--warn); }
+.steps { list-style: none; padding: 0; display: grid; }
+.step { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 18px; padding-bottom: 30px; }
+.step::before { content: ""; position: absolute; left: 23px; top: 52px; bottom: 4px; width: 2px; background: var(--line); }
+.step:last-child { padding-bottom: 0; }
+.step:last-child::before { display: none; }
+.step .dot { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 2px solid var(--primary); color: var(--primary-strong); font: 800 1.15rem/1 var(--font-display); }
+.step.later .dot { border-style: dashed; border-color: var(--ink-2); color: var(--ink-2); font-size: .8rem; }
+.step-body { display: grid; gap: 8px; padding-top: 10px; max-width: 70ch; }
+.step-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.result { font-weight: 600; }
+
+/* Coûts */
+.costs { display: grid; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.cost { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; padding: 16px 20px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.cost:last-child { border-bottom: 0; }
+.cost .what { font-weight: 700; }
+.cost .amt { font-family: var(--font-display); font-stretch: 88%; font-weight: 800; font-size: 1.3rem; line-height: 1.1; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.cost .how { grid-column: 1 / -1; color: var(--ink-2); font-size: var(--fs-small); }
+.note { background: var(--surface-2); border-radius: var(--radius); padding: 20px 22px; display: grid; gap: 12px; }
+
+/* Décisions */
+.decisions { list-style: none; padding: 0; counter-reset: d; display: grid; gap: 14px; max-width: 860px; }
+.decisions li { counter-increment: d; display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 18px; }
+.decisions li::before { content: counter(d); width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary-strong); font: 800 1.1rem/1 var(--font-display); }
+.decisions li > div { display: grid; gap: 6px; }
+.default { color: var(--ink-2); }
+.default b { color: var(--ink); }
+
+/* Sources */
+.sources { display: grid; gap: 26px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 760px) { .sources { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1000px) { .sources { grid-template-columns: repeat(3, 1fr); } }
+.sources h3 { font-size: .74rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.sources ul { list-style: none; padding: 0; margin-top: 10px; display: grid; gap: 8px; font-size: var(--fs-small); line-height: 1.45; }
+footer { padding-block: 0 48px; }
+footer p { font-size: var(--fs-small); color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+</style>
+
+<div lang="fr-CA">
+<main>
+  <div class="opening">
+  <header class="hero wrap">
+    <p class="eyebrow">Étude de faisabilité · 24&nbsp;novembre 2026</p>
+    <h1>Des sous-titres sur n’importe quelle vidéo, en français ou en anglais.</h1>
+    <p class="lead">Oui, c’est possible. Sur ordinateur, dans Chrome, pour presque tout ce qui se regarde dans une page web. L’IA peut écouter le film et écrire les sous-titres elle-même, même quand aucun fichier n’existe. Il reste deux vraies limites&nbsp;: le texte écrit en direct arrive un peu après la voix, et rien ne peut s’afficher dans les applications de télé ou de téléphone.</p>
+  </header>
+
+  <section class="stage wrap" aria-label="Maquette de l’extension">
+    <div class="stage-grid">
+      <div class="frame">
+        <canvas id="scene" aria-hidden="true"></canvas>
+        <div class="chip-live"><span class="dot" aria-hidden="true"></span><span id="chip-text">IA · pré-écoute</span></div>
+        <p class="subtitle" id="subtitle" lang="fr-CA" aria-live="polite"><span>— Tu crois qu’on peut lire ça partout?</span><span>— Partout. Même sans fichier.</span></p>
+        <div class="scrub" aria-hidden="true"><span>00:12:41</span><span class="bar"><i></i></span><span>01:58:20</span></div>
+      </div>
+      <aside class="panel" aria-label="Panneau de l’extension, maquette">
+        <div class="p-head">
+          <span class="p-title">Sous-titres</span>
+          <button type="button" class="switch" id="m-on" role="switch" aria-checked="true" aria-label="Afficher les sous-titres"><span class="track"><span class="knob"></span></span></button>
+        </div>
+        <fieldset class="p-row">
+          <legend class="p-label">Langue</legend>
+          <div class="seg">
+            <input type="radio" name="m-lang" id="m-lang-fr" value="fr" checked><label for="m-lang-fr">Français</label>
+            <input type="radio" name="m-lang" id="m-lang-en" value="en"><label for="m-lang-en" lang="en">English</label>
+          </div>
+        </fieldset>
+        <fieldset class="p-row">
+          <legend class="p-label">Texte</legend>
+          <div class="seg">
+            <input type="radio" name="m-src" id="m-src-ia" value="ia" checked><label for="m-src-ia">L’IA écoute</label>
+            <input type="radio" name="m-src" id="m-src-file" value="file"><label for="m-src-file">Un fichier</label>
+          </div>
+          <p class="p-note" id="m-src-note">Rien à fournir&nbsp;: l’IA écrit à partir du son.</p>
+        </fieldset>
+        <div class="p-row">
+          <span class="p-label" id="m-off-label">Décalage</span>
+          <div class="nudge" role="group" aria-labelledby="m-off-label">
+            <button type="button" id="m-minus" aria-label="Reculer les sous-titres de 0,1 seconde">−</button>
+            <output id="m-off" aria-live="polite">0,0&nbsp;s</output>
+            <button type="button" id="m-plus" aria-label="Avancer les sous-titres de 0,1 seconde">+</button>
+          </div>
+          <p class="p-note" id="m-off-note">Calé tout seul. Rien à régler.</p>
+        </div>
+      </aside>
+    </div>
+    <p class="caption">Maquette interactive de l’extension&nbsp;: change la langue, la source ou le décalage. Les deux lignes font <span id="m-count">38 et 29</span>&nbsp;caractères, sous la limite de 42 que fixe Netflix.</p>
+  </section>
+  </div>
+
+  <section class="sec wrap" id="verdict" aria-labelledby="verdict-h">
+    <div class="sec-head"><h2 id="verdict-h">La réponse courte</h2></div>
+    <div class="verdict">
+      <article class="v-card v-ok">
+        <span class="v-tag"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>Possible dès maintenant</span>
+        <ul>
+          <li>Afficher des sous-titres sur presque toute vidéo d’une page web, même dans un lecteur intégré et en plein écran.</li>
+          <li>Faire suivre un fichier .srt ou .vtt à la seconde près&nbsp;: pause, retour en arrière, vitesse ×1,5.</li>
+          <li>Recaler un fichier décalé, en deux clics ou tout seul.</li>
+          <li>Créer les sous-titres quand il n’y en a pas&nbsp;: l’IA écoute le son de l’onglet.</li>
+          <li>Traduire de l’anglais au français, ou l’inverse, gratuitement et sur l’ordinateur.</li>
+        </ul>
+      </article>
+      <article class="v-card v-warn">
+        <span class="v-tag"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Possible, avec des limites</span>
+        <ul>
+          <li>En direct, le texte arrive de 0,5 à 2&nbsp;secondes après la voix.</li>
+          <li>Être à l’heure comme Netflix demande la pré-écoute (lire le son en avance)&nbsp;: seulement sur les sites non protégés, et c’est à prouver.</li>
+          <li>L’IA se trompe plus avec la musique forte, les accents marqués et les voix qui se chevauchent.</li>
+          <li>Netflix, Disney+ et Prime Video bloquent souvent l’écoute de leur son. Leurs propres sous-titres restent la solution.</li>
+        </ul>
+      </article>
+      <article class="v-card v-no">
+        <span class="v-tag"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>Impossible</span>
+        <ul>
+          <li>Afficher le texte dans une application de télé, de console ou de téléphone. Seule piste&nbsp;: un téléphone posé à côté, qui écoute la pièce.</li>
+          <li>Lire en avance une vidéo protégée.</li>
+          <li>Garantir sur chaque réplique la qualité d’un sous-titreur professionnel.</li>
+        </ul>
+      </article>
+    </div>
+    <nav class="toc" aria-label="Sur cette page">
+      <a href="#netflix">Netflix et Disney+</a>
+      <a href="#decalage">Pourquoi ça décale</a>
+      <a href="#ia">Ce que l’IA change</a>
+      <a href="#existant">Ce qui existe</a>
+      <a href="#solution">La solution</a>
+      <a href="#pour-qui">Pour qui</a>
+      <a href="#plan">Le plan</a>
+      <a href="#couts">Les coûts</a>
+      <a href="#decisions">À décider</a>
+      <a href="#sources">Sources</a>
+    </nav>
+  </section>
+
+  <section class="sec wrap" id="netflix" aria-labelledby="netflix-h">
+    <div class="sec-head">
+      <h2 id="netflix-h">Comment font Netflix et Disney+</h2>
+      <p>Sur ces sites, la vidéo et les sous-titres sont deux fichiers séparés. Le fichier de sous-titres est une liste de répliques numérotées, chacune avec une heure de début et une heure de fin. Le lecteur affiche chaque réplique quand la vidéo arrive à son heure. Le format le plus simple, le .srt, ressemble à ceci&nbsp;:</p>
+    </div>
+    <div class="nf-grid">
+      <figure class="code">
+<pre class="srt"><span class="n">128</span>
+<span class="tc">00:12:41,280</span> <span class="ar">--&gt;</span> <span class="tc">00:12:44,900</span>
+— Tu crois qu’on peut lire ça partout?
+— Partout. Même sans fichier.
+
+<span class="n">129</span>
+<span class="tc">00:12:45,500</span> <span class="ar">--&gt;</span> <span class="tc">00:12:47,600</span>
+Alors on commence ce soir.</pre>
+        <figcaption>La réplique 128 reste 3,6&nbsp;secondes à l’écran pour 67&nbsp;caractères, soit 18,5 par seconde. Elle se lit sans effort.</figcaption>
+      </figure>
+      <div class="spec-wrap">
+        <h3>Les règles de Netflix pour ses sous-titres anglais</h3>
+        <dl class="spec">
+          <dt>Par ligne</dt><dd><b>42</b> caractères au plus</dd>
+          <dt>À l’écran</dt><dd><b>2</b> lignes au plus</dd>
+          <dt>Vitesse de lecture</dt><dd><b>20</b> caractères par seconde au plus, 17 pour la jeunesse</dd>
+          <dt>Durée d’une réplique</dt><dd>de <b>5/6</b> de seconde à <b>7</b>&nbsp;secondes</dd>
+          <dt>Départ</dt><dd>sur la première image où la voix commence, à 1 ou 2&nbsp;images près</dd>
+          <dt>Entre deux répliques</dt><dd>au moins <b>2</b>&nbsp;images, soit 1/12 de seconde</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="two">
+      <div>
+        <h3>Pourquoi ils tombent pile</h3>
+        <p>Leurs sous-titres sont écrits par des professionnels, pour cette version précise de la vidéo, puis vérifiés. Netflix traite les sous-titres comme un élément principal de ses films, au même titre que l’image et le son&nbsp;: les mauvaises traductions sont la première raison pour laquelle il refuse les fichiers qu’on lui livre. Disney+, Prime Video et les autres fonctionnent de la même façon, avec un fichier fait d’avance pour la bonne version.</p>
+      </div>
+      <div>
+        <h3>Et l’IA, chez eux?</h3>
+        <p>Netflix dit utiliser l’IA pour améliorer la traduction de ses sous-titres (lettre aux actionnaires de la fin de 2025). Prime Video teste depuis mars 2025 un doublage fait par l’IA, puis revu par des humains. YouTube double automatiquement les vidéos en 27&nbsp;langues depuis février 2026. Le doublage remplace la voix des acteurs et coûte plus cher à produire&nbsp;: pour ton besoin, les sous-titres restent la bonne base.</p>
+      </div>
+    </div>
+    <p class="prose">Sur les autres sites de streaming, il n’y a souvent aucun fichier. Quand il y en a un, il a souvent été fait pour une autre version du film. C’est de là que vient le décalage.</p>
+  </section>
+
+  <section class="sec wrap" id="decalage" aria-labelledby="decalage-h">
+    <div class="sec-head">
+      <h2 id="decalage-h">Pourquoi les sous-titres se décalent</h2>
+      <p>Un fichier fait pour une autre version du film garde ses heures à lui. Une petite différence entre les deux versions suffit à tout décaler. Choisis une cause, puis déplace le moment du film.</p>
+    </div>
+    <div class="lab">
+      <div class="lab-controls">
+        <fieldset class="p-row">
+          <legend class="sr-only">Cause du décalage</legend>
+          <div class="seg">
+            <input type="radio" name="cause" id="c-logo" value="logo"><label for="c-logo">Un logo de plus</label>
+            <input type="radio" name="cause" id="c-vitesse" value="vitesse" checked><label for="c-vitesse">Une autre vitesse</label>
+            <input type="radio" name="cause" id="c-coupe" value="coupe"><label for="c-coupe">Une scène coupée</label>
+          </div>
+        </fieldset>
+        <p class="lab-why" id="lab-why">Le fichier a été fait pour une version européenne à 25&nbsp;images par seconde. Ta vidéo tourne à 23,976&nbsp;: l’écart grandit de près de 2,5&nbsp;s par minute.</p>
+        <div class="lab-moment">
+          <label for="moment">Moment du film</label>
+          <input type="range" id="moment" min="1" max="119" step="1" value="6">
+          <output id="moment-out" for="moment">00:06:00</output>
+        </div>
+      </div>
+      <div class="tracks">
+        <p class="lane-label">Ce qu’on entend</p>
+        <div class="track" id="track-voice"></div>
+        <p class="lane-label">Ce qui s’affiche</p>
+        <div class="track" id="track-sub"></div>
+        <div class="ruler" id="ruler" aria-hidden="true"><span>00:05:52</span><span>00:06:00</span><span>00:06:08</span></div>
+        <div class="playhead" aria-hidden="true"><span>maintenant</span></div>
+      </div>
+      <div class="lab-readout">
+        <div class="readout-text" aria-live="polite">
+          <p class="big is-bad" id="lab-big">14,7&nbsp;s d’avance</p>
+          <p class="muted" id="lab-detail">On en est à la réplique n°&nbsp;70. L’écran affiche déjà la n°&nbsp;73.</p>
+        </div>
+        <button type="button" class="btn-primary" id="recale">Recaler</button>
+      </div>
+    </div>
+    <div class="stack prose">
+      <p>Les trois cas se corrigent avec deux nombres&nbsp;: un décalage, en secondes, et une vitesse. Deux répliques suffisent pour les trouver. Tu cliques quand tu entends la première, puis une autre plus loin, et tout le reste se recale. L’IA peut faire ces deux clics à ta place en écoutant le son.</p>
+      <p>Des outils libres le font déjà sur des fichiers, en comparant les moments où quelqu’un parle avec ceux où un sous-titre s’affiche (ffsubsync). Une scène coupée demande un recalage par morceaux, ce que l’outil alass sait faire.</p>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="ia" aria-labelledby="ia-h">
+    <div class="sec-head">
+      <h2 id="ia-h">Ce que l’IA change</h2>
+      <p>Elle apporte trois choses, qui couvrent tous les films et toutes les séries.</p>
+    </div>
+    <div class="powers">
+      <div class="power">
+        <span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8.5a6.5 6.5 0 1 1 13 0c0 6-6 6-6 10a3.5 3.5 0 1 1-7 0"/><path d="M15 8.5a2.5 2.5 0 0 0-5 0v1a2 2 0 1 1 0 4"/></svg></span>
+        <h3>Écouter</h3>
+        <p>Elle transforme la voix du film en texte, dans sa langue. Ça marche sans aucun fichier, même pour un film que personne n’a sous-titré. Verbe le fait déjà avec ta voix.</p>
+      </div>
+      <div class="power">
+        <span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg></span>
+        <h3>Traduire</h3>
+        <p>Elle passe de l’anglais au français, ou l’inverse, en gardant le sens de la scène. Elle peut aussi raccourcir une réplique trop longue à lire, comme le ferait un sous-titreur.</p>
+      </div>
+      <div class="power">
+        <span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg></span>
+        <h3>Recaler</h3>
+        <p>Elle compare ce qu’elle entend avec le fichier et corrige seule le décalage et la vitesse.</p>
+      </div>
+    </div>
+
+    <div class="sub-block">
+      <div class="sec-head">
+        <h3>En direct ou en avance</h3>
+        <p>Une IA qui écoute en direct entend la réplique en même temps que toi. Elle l’écrit donc après. Les moteurs les plus rapides ont environ une demi-seconde de retard, les plus courants une à deux secondes. La traduction en ajoute un peu, parce qu’elle attend la fin de la phrase. Toutes les extensions que j’ai trouvées travaillent en direct.</p>
+      </div>
+      <p class="small muted">Exemple avec la réplique «&nbsp;Partout. Même sans fichier.&nbsp;», qui dure 2,5&nbsp;secondes.</p>
+      <div class="timing" role="img" aria-label="La réplique « Partout. Même sans fichier. » dure 2,5 secondes. En direct, le sous-titre commence 1,2 seconde après la voix. Avec la pré-écoute, il commence en même temps.">
+        <span class="t-label">En direct</span>
+        <div class="t-track">
+          <span class="t-voice" style="left:0;width:62.5%">voix</span>
+          <span class="t-text" style="left:30%;width:62.5%">sous-titre</span>
+        </div>
+        <span class="t-label">Pré-écoute</span>
+        <div class="t-track">
+          <span class="t-voice" style="left:0;width:62.5%">voix</span>
+          <span class="t-text" style="left:0;width:62.5%">sous-titre</span>
+        </div>
+        <div class="t-scale" aria-hidden="true"><span>0&nbsp;s</span><span>1&nbsp;s</span><span>2&nbsp;s</span><span>3&nbsp;s</span><span>4&nbsp;s</span></div>
+      </div>
+      <p class="prose">La pré-écoute règle ce retard. Pour ne pas couper, le lecteur d’un site charge toujours la suite du film à l’avance&nbsp;: 30&nbsp;secondes par défaut avec hls.js, un des lecteurs les plus répandus. L’extension peut lire ce son déjà chargé et préparer les sous-titres avant que la réplique arrive. Le texte s’affiche alors avec la voix, comme sur Netflix.</p>
+      <div class="buffer">
+        <div class="b-bar" role="img" aria-label="Barre de lecture : la partie déjà vue, le moment présent, environ 30 secondes déjà en mémoire où les sous-titres sont prêts, puis la suite, pas encore chargée.">
+          <span class="b-seen">déjà vu</span>
+          <span class="b-now" aria-hidden="true"></span>
+          <span class="b-mem">≈&nbsp;30&nbsp;s en mémoire&nbsp;: sous-titres prêts</span>
+          <span class="b-next">pas encore chargé</span>
+        </div>
+      </div>
+      <p class="callout">Sur les sites protégés (Netflix, Disney+, Prime Video), ce son en mémoire est chiffré&nbsp;: la pré-écoute y est impossible. Sur les autres, elle est possible en théorie. C’est la première chose à prouver avec un prototype.</p>
+      <p class="prose muted">Les erreurs à prévoir&nbsp;: l’IA se trompe plus avec la musique forte, les bruits, les accents marqués et les voix qui se chevauchent. Dans un silence, Whisper invente parfois une phrase. La plus connue en français est «&nbsp;Sous-titres réalisés para la communauté d’Amara.org&nbsp;». Verbe évite déjà ce piège en n’envoyant jamais de silence.</p>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="existant" aria-labelledby="existant-h">
+    <div class="sec-head">
+      <h2 id="existant-h">Ce qui existe déjà</h2>
+      <p>Plusieurs outils font une partie du travail. Aucun de ceux que j’ai trouvés ne réunit les quatre choses que tu veux&nbsp;: le texte sur la vidéo, à l’heure, en français comme en anglais, sans réglage.</p>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th scope="col">Outil</th><th scope="col">Ce qu’il fait bien</th><th scope="col">Ce qui manque</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Sous-titres instantanés de Chrome</th><td data-label="Ce qu’il fait bien">Gratuits. Écoutent tout ce qui joue dans Chrome et traduisent vers plus de 100&nbsp;langues.</td><td data-label="Ce qui manque">Une bulle à part, hors de la vidéo. En direct, donc en retard. La traduction passe par les serveurs de Google. Aucun fichier, aucun recalage.</td></tr>
+          <tr><th scope="row">Sous-titres en direct de Windows&nbsp;11</th><td data-label="Ce qu’il fait bien">Écoutent tout l’ordinateur et reconnaissent le français.</td><td data-label="Ce qui manque">Traduisent seulement vers l’anglais ou le chinois, et seulement sur les PC Copilot+. Une fenêtre à part, pas sur la vidéo.</td></tr>
+          <tr><th scope="row">Traduction vidéo d’Edge</th><td data-label="Ce qu’il fait bien">Double ou sous-titre en direct sur quelques sites, comme YouTube, LinkedIn ou Coursera.</td><td data-label="Ce qui manque">Peu de sites et peu de langues.</td></tr>
+          <tr><th scope="row">Extensions d’IA (Live Caption Translate, Live Translate, SubLive…)</th><td data-label="Ce qu’il fait bien">Écoutent n’importe quel onglet et traduisent.</td><td data-label="Ce qui manque">En direct, donc en retard. Souvent une clé à fournir. La plus proche de ton idée compte 1&nbsp;000&nbsp;utilisateurs et une seule note, 1&nbsp;sur&nbsp;5.</td></tr>
+          <tr><th scope="row">Immersive Translate, Language Reactor</th><td data-label="Ce qu’il fait bien">Deux langues à la fois sur Netflix, YouTube et quelques grands sites.</td><td data-label="Ce qui manque">Faits pour apprendre une langue. L’IA pour les vidéos sans sous-titres marche surtout sur YouTube.</td></tr>
+          <tr><th scope="row">VLC</th><td data-label="Ce qu’il fait bien">Lit les fichiers de sous-titres. A montré des sous-titres par IA, hors ligne (CES 2025, FOSDEM 2026).</td><td data-label="Ce qui manque">Pas encore dans la version stable. Ne sert pas au streaming dans le navigateur.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="solution" aria-labelledby="solution-h">
+    <div class="sec-head">
+      <h2 id="solution-h">Ce que je propose&nbsp;: une extension Chrome</h2>
+      <p>Une extension s’ajoute au navigateur et voit les vidéos de toutes les pages. C’est la seule façon d’afficher le texte sur l’image et de le caler sur l’horloge de la vidéo. Elle s’installe en un clic, sans compte.</p>
+    </div>
+    <ol class="flow">
+      <li><span class="num">1</span><h3>Trouver la vidéo</h3><p class="muted">Sur toute page, même dans un lecteur venu d’un autre site, même en plein écran.</p></li>
+      <li><span class="num">2</span><h3>Obtenir le texte</h3><p class="muted">Le fichier, si tu en as un. Sinon, l’IA écoute le son de l’onglet.</p></li>
+      <li><span class="num">3</span><h3>Traduire au besoin</h3><p class="muted">Anglais ⇄ français, sur l’ordinateur ou par une IA en ligne.</p></li>
+      <li><span class="num">4</span><h3>Afficher au bon moment</h3><p class="muted">Le texte suit l’horloge de la vidéo&nbsp;: pause, retour en arrière, vitesse.</p></li>
+    </ol>
+    <h3>Deux façons de l’utiliser</h3>
+    <div class="modes">
+      <div class="mode">
+        <h3>Gratuit, sans rien régler</h3>
+        <p>Les outils intégrés à Chrome écoutent et traduisent. Aucune clé, aucun compte. Le texte arrive un peu après la voix.</p>
+        <span class="tag tag-proof">À prouver</span>
+        <p class="small muted">Brancher la reconnaissance gratuite de Chrome sur le son d’un onglet. Plan&nbsp;B&nbsp;: un petit Whisper qui tourne dans le navigateur, gratuit aussi, mais plus lourd.</p>
+      </div>
+      <div class="mode mode-pro">
+        <h3>Précis, avec une clé Groq gratuite</h3>
+        <p>La même clé que Verbe. Une meilleure transcription (Whisper), une meilleure traduction, et la pré-écoute pour être à l’heure.</p>
+        <span class="tag">Gratuit jusqu’à environ 8&nbsp;h de son par jour</span>
+      </div>
+    </div>
+    <div class="two">
+      <div>
+        <h3>Simple à utiliser</h3>
+        <ul class="dots">
+          <li>Un bouton sur la vidéo, une langue à choisir. Le reste se fait seul.</li>
+          <li>La source se choisit seule&nbsp;: le fichier s’il y en a un, sinon l’IA.</li>
+          <li>Les réglages fins (taille du texte, deux langues à la fois, décalage à la main) sont rangés un niveau plus loin.</li>
+          <li>L’extension retient tes choix pour chaque site.</li>
+          <li>Son interface parle français ou anglais, selon ton navigateur.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Ce qu’on reprend de Verbe</h3>
+        <ul class="dots">
+          <li>Les appels à Groq et à Whisper, avec le compteur de ce qu’il te reste.</li>
+          <li>La détection du silence, qui évite à Whisper d’inventer des phrases.</li>
+          <li>L’écran «&nbsp;Obtenir une clé gratuite&nbsp;», qui prend deux minutes.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="pour-qui" aria-labelledby="pour-qui-h">
+    <div class="sec-head"><h2 id="pour-qui-h">Pour qui</h2></div>
+    <div class="personas">
+      <div class="persona">
+        <h3>Toi, devant un film</h3>
+        <p class="muted">Ordinateur portable, Windows, Chrome. Souvent en plein écran, parfois branché à la télé. Tu passes du français à l’anglais selon le film.</p>
+        <q>Quand un film n’a pas de sous-titres, je clique une fois et j’en ai.</q>
+        <q>Quand ils sont décalés, ils se recalent sans que je cherche des chiffres.</q>
+      </div>
+      <div class="persona">
+        <h3>Quelqu’un qui entend mal</h3>
+        <p class="muted">Regarde avec le son bas ou coupé. Veut le texte dans la langue du film, le plus à l’heure possible, en gros caractères.</p>
+        <q>Je veux suivre chaque réplique sans demander qu’on monte le son.</q>
+      </div>
+      <div class="persona">
+        <h3>Quelqu’un qui apprend une langue</h3>
+        <p class="muted">Veut voir l’anglais et le français en même temps. Passe après les deux premiers.</p>
+        <q>Je veux lire la phrase originale et sa traduction ensemble.</q>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="plan" aria-labelledby="plan-h">
+    <div class="sec-head"><h2 id="plan-h">Le plan, en trois étapes</h2></div>
+    <div class="proto">
+      <h3>Avant tout, un prototype court</h3>
+      <p>Il doit prouver les trois points encore incertains&nbsp;:</p>
+      <ul class="dots">
+        <li>la reconnaissance gratuite de Chrome branchée sur le son d’un onglet;</li>
+        <li>la pré-écoute sur deux ou trois sites courants;</li>
+        <li>l’affichage en plein écran sur les lecteurs les plus répandus.</li>
+      </ul>
+    </div>
+    <ol class="steps">
+      <li class="step">
+        <span class="dot" aria-hidden="true">1</span>
+        <div class="step-body">
+          <div class="step-title"><h3>Le lecteur universel</h3><span class="tag">Effort&nbsp;: faible</span></div>
+          <p>Trouver la vidéo partout, déposer un fichier .srt ou .vtt, l’afficher au bon moment, le recaler en deux clics, retenir les réglages par site.</p>
+          <p class="result">Résultat&nbsp;: plus de sous-titres décalés quand tu as un fichier.</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="dot" aria-hidden="true">2</span>
+        <div class="step-body">
+          <div class="step-title"><h3>L’IA qui écoute</h3><span class="tag">Effort&nbsp;: moyen</span></div>
+          <p>Le son de l’onglet devient du texte, traduit en français ou en anglais, en mode gratuit ou en mode précis.</p>
+          <p class="result">Résultat&nbsp;: des sous-titres pour tous les films, même sans fichier.</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="dot" aria-hidden="true">3</span>
+        <div class="step-body">
+          <div class="step-title"><h3>À l’heure, comme Netflix</h3><span class="tag">Effort&nbsp;: élevé</span></div>
+          <p>La pré-écoute sur les sites non protégés, et le recalage automatique des fichiers par l’IA.</p>
+          <p class="result">Résultat&nbsp;: le texte arrive avec la voix.</p>
+        </div>
+      </li>
+      <li class="step later">
+        <span class="dot" aria-hidden="true">+</span>
+        <div class="step-body">
+          <div class="step-title"><h3>Plus tard</h3></div>
+          <p>La recherche automatique de fichiers (OpenSubtitles), deux langues à la fois, une version Windows pour les applications hors du navigateur, construite à partir de Verbe, et un mode second écran sur téléphone pour la télé.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="sec wrap" id="couts" aria-labelledby="couts-h">
+    <div class="sec-head"><h2 id="couts-h">Combien ça coûte</h2></div>
+    <div class="costs">
+      <div class="cost"><span class="what">Mode gratuit</span><span class="amt">0&nbsp;$</span><span class="how">Les outils intégrés à Chrome.</span></div>
+      <div class="cost"><span class="what">Mode précis, avec Groq</span><span class="amt">0&nbsp;$</span><span class="how">Jusqu’à environ 8&nbsp;heures de son par jour, soit 4&nbsp;films. Au-delà, 0,04&nbsp;$&nbsp;US l’heure de son, donc moins de 0,10&nbsp;$ par film.</span></div>
+      <div class="cost"><span class="what">Moteurs en direct payants</span><span class="amt">0,60 à 0,90&nbsp;$&nbsp;US</span><span class="how">Par film de 2&nbsp;heures (Deepgram, AssemblyAI, ElevenLabs). Utiles seulement pour le mot à mot le plus rapide.</span></div>
+      <div class="cost"><span class="what">Publication sur le Chrome Web Store</span><span class="amt">5&nbsp;$&nbsp;US</span><span class="how">Une seule fois, pour ouvrir le compte de développeur.</span></div>
+    </div>
+    <p class="small muted">Prix relevés le 24&nbsp;novembre 2026, à revérifier avant de choisir. Les limites gratuites de Groq viennent du code de Verbe, où elles ont été vérifiées le 23&nbsp;novembre.</p>
+    <div class="note">
+      <h3>À savoir</h3>
+      <ul class="dots">
+        <li>Les sous-titres créés par l’IA servent à ton visionnement. Les partager en ligne poserait un problème de droits d’auteur.</li>
+        <li>L’extension ne télécharge et n’enregistre jamais les vidéos.</li>
+        <li>En mode gratuit, la reconnaissance de Chrome peut passer par les serveurs de Google. En mode précis, le son passe par Groq. L’extension ne garde rien.</li>
+        <li>Les fichiers d’OpenSubtitles sont faits par des bénévoles&nbsp;: qualité variable, 5&nbsp;téléchargements par jour sans compte, 20 avec un compte gratuit.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="decisions" aria-labelledby="decisions-h">
+    <div class="sec-head">
+      <h2 id="decisions-h">Ce que tu as à décider</h2>
+      <p>Réponds «&nbsp;ok&nbsp;» pour garder mes choix par défaut.</p>
+    </div>
+    <ol class="decisions">
+      <li><div><h3>On commence par l’extension Chrome, avec le prototype des trois points incertains?</h3><p class="default"><b>Par défaut&nbsp;:</b> oui. Le téléphone et la télé viendront plus tard.</p></div></li>
+      <li><div><h3>Quel mode à l’installation?</h3><p class="default"><b>Par défaut&nbsp;:</b> le mode gratuit tout de suite, et le mode précis proposé en un clic, comme dans Verbe.</p></div></li>
+      <li><div><h3>Quel nom?</h3><p class="default"><b>Par défaut&nbsp;:</b> «&nbsp;Sous-titres partout&nbsp;» comme nom de travail. Autres idées&nbsp;: «&nbsp;Calé&nbsp;», «&nbsp;Subtil&nbsp;».</p></div></li>
+    </ol>
+    <p class="prose">Avec ton go, je crée le projet dans Documents\sous-titres, avec son VISION.md (pour qui, le problème, ce qu’il faut protéger), puis je commence par le prototype.</p>
+  </section>
+
+  <section class="sec wrap" id="sources" aria-labelledby="sources-h">
+    <div class="sec-head"><h2 id="sources-h">Sources</h2></div>
+    <div class="sources">
+      <div>
+        <h3>Netflix</h3>
+        <ul>
+          <li><a href="https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977">English (USA) Timed Text Style Guide</a></li>
+          <li><a href="https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617">Timed Text Style Guide&nbsp;: General Requirements</a></li>
+          <li><a href="https://partnerhelp.netflixstudios.com/hc/en-us/articles/360051554394">Subtitle Timing Guidelines</a></li>
+          <li><a href="https://partnerhelp.netflixstudios.com/hc/en-us/articles/214969868">Why are Netflix’s standards so high?</a></li>
+          <li><a href="https://animecorner.me/the-future-of-anime-eyes-ai-localization-as-netflix-tells-shareholders-this-week-its-using-ai-to-improve-subtitling/">Netflix et l’IA pour les sous-titres (Anime Corner)</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Doublage par IA</h3>
+        <ul>
+          <li><a href="https://gulfnews.com/entertainment/tv/amazon-prime-video-tests-ai-assisted-dubbing-1.500053373">Prime Video teste le doublage assisté par IA (Gulf News)</a></li>
+          <li><a href="https://ppc.land/auto-dubbing/">Le doublage automatique de YouTube (PPC Land)</a></li>
+          <li><a href="https://www.microsoft.com/en-gb/edge/features/real-time-video-translation">Traduction vidéo en temps réel d’Edge</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Chrome et navigateurs</h3>
+        <ul>
+          <li><a href="https://support.google.com/accessibility/answer/10538231">Sous-titres instantanés dans Chrome (aide Google)</a></li>
+          <li><a href="https://developer.chrome.com/docs/ai/translator-api">Traduction intégrée de Chrome (Translator API)</a></li>
+          <li><a href="https://developer.chrome.com/docs/ai/built-in-apis">IA intégrée à Chrome&nbsp;: état des outils, pages et extensions</a></li>
+          <li><a href="https://developer.chrome.com/release-notes/135">Chrome 135&nbsp;: reconnaissance vocale sur une autre source que le micro</a></li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition">Reconnaissance vocale du navigateur (MDN)</a></li>
+          <li><a href="https://github.com/tntomg/tab-audio-capture-study">Étude sur la capture du son d’un onglet</a></li>
+          <li><a href="https://github.com/a-mcmasters/zinvanger/issues/12">Son de Netflix muet à la capture (témoignage de développeur)</a></li>
+          <li><a href="https://github.com/video-dev/hls.js/blob/master/docs/API.md">hls.js&nbsp;: 30&nbsp;s chargées à l’avance par défaut</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Windows et outils existants</h3>
+        <ul>
+          <li><a href="https://support.microsoft.com/en-us/accessibility/windows/use-live-captions-to-better-understand-audio">Sous-titres en direct de Windows&nbsp;11</a></li>
+          <li><a href="https://chromewebstore.google.com/detail/live-caption-translate/cphjjnabbjlphjhbbikgillmgnheolkj">Live Caption Translate (Chrome Web Store)</a></li>
+          <li><a href="https://immersivetranslate.com/en/video/subtitle-translator/">Immersive Translate, sous-titres de vidéos</a></li>
+          <li><a href="https://www.ghacks.net/2025/01/13/vlc-to-add-support-for-offline-ai-subtitles-and-translations/">VLC et les sous-titres par IA (gHacks)</a></li>
+          <li><a href="https://opensubtitles.tawk.help/article/about-the-api">OpenSubtitles&nbsp;: limites de téléchargement</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Recalage</h3>
+        <ul>
+          <li><a href="https://github.com/smacke/ffsubsync">ffsubsync</a></li>
+          <li><a href="https://github.com/kaegi/alass">alass</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Moteurs d’IA et prix</h3>
+        <ul>
+          <li><a href="https://kyutai.org/stt">Kyutai STT, anglais et français à 0,5&nbsp;s</a></li>
+          <li><a href="https://groq.com/pricing">Prix de Groq (Whisper)</a></li>
+          <li><a href="https://www.cekura.ai/blogs/deepgram-pricing">Prix de Deepgram en 2026</a></li>
+          <li><a href="https://futureagi.com/blog/speech-to-text-apis-in-2026-benchmarks-pricing-developer-s-decision-guide/">Comparatif des moteurs de transcription en 2026</a></li>
+          <li><a href="https://learn.microsoft.com/en-us/answers/questions/1495252/how-to-remove-the-generated-sous-titres-r-alis-s-p">Whisper et la phrase «&nbsp;Amara.org&nbsp;»</a></li>
+          <li><a href="https://developer.chrome.com/docs/webstore/register">Compte de développeur du Chrome Web Store</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <p>Étude préparée le 24&nbsp;novembre 2026. Les points marqués «&nbsp;à prouver&nbsp;» restent à confirmer par un prototype.</p>
+</footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const NB = ' ';
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = id => document.getElementById(id);
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ---------- La scène du film ---------- */
+  const cv = $('scene');
+  let grain = null;
+  function makeGrain() {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'); const img = g.createImageData(128, 128); const R = mulberry32(99);
+    for (let i = 0; i < img.data.length; i += 4) { const v = R() * 255 | 0; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+    g.putImageData(img, 0, 0); return c;
+  }
+  function skyline(g, R, w, base, h, s, color, lit, maxH, minW, varW) {
+    let x = -20 * s;
+    while (x < w) {
+      const bw = (minW + R() * varW) * s;
+      const bh = (0.05 + R() * maxH) * h;
+      g.fillStyle = color; g.fillRect(x, base - bh, bw + 1, bh + 1);
+      if (R() < .3) g.fillRect(x + bw * .4, base - bh - 12 * s, Math.max(1, 2 * s), 12 * s);
+      const cols = Math.max(1, Math.floor((bw - 4 * s) / (7 * s))), rows = Math.floor(bh / (9 * s));
+      for (let r = 1; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (R() < lit) {
+            g.fillStyle = 'rgba(255,' + (190 + (R() * 40 | 0)) + ',' + (110 + (R() * 50 | 0)) + ',' + (.35 + R() * .5).toFixed(2) + ')';
+            g.fillRect(x + 3 * s + c * 7 * s, base - bh + r * 9 * s, 2.6 * s, 3.6 * s);
+          }
+        }
+      }
+      x += bw + (R() < .2 ? R() * 14 * s : 0);
+    }
+  }
+  function draw() {
+    if (!cv || !cv.getContext) return;
+    const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); const R = mulberry32(7); const s = w / 1200;
+    const horizon = h * .7;
+    const sky = g.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, '#060A20'); sky.addColorStop(.45, '#1E1746'); sky.addColorStop(.72, '#6E2C5C'); sky.addColorStop(.9, '#D86A5A'); sky.addColorStop(1, '#F4A35E');
+    g.fillStyle = sky; g.fillRect(0, 0, w, horizon);
+    for (let k = 0; k < 110; k++) {
+      const a = .12 + R() * .55, z = (R() < .12 ? 1.8 : 1) * Math.max(1, s * 1.6);
+      g.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')'; g.fillRect(R() * w, R() * horizon * .55, z, z);
+    }
+    const sx = w * .36;
+    const glow = g.createRadialGradient(sx, horizon, 0, sx, horizon, h * .62);
+    glow.addColorStop(0, 'rgba(255,196,128,.9)'); glow.addColorStop(.18, 'rgba(255,150,105,.45)'); glow.addColorStop(1, 'rgba(255,120,90,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, w, h);
+    const water = g.createLinearGradient(0, horizon, 0, h);
+    water.addColorStop(0, '#45203F'); water.addColorStop(.35, '#1A1028'); water.addColorStop(1, '#04050C');
+    g.fillStyle = water; g.fillRect(0, horizon, w, h - horizon);
+    for (let k = 0; k < 90; k++) {
+      const t = Math.pow(R(), 1.5); const y = horizon + 2 * s + t * (h - horizon);
+      const len = (16 + R() * 140) * s * (1 - t * .7); const x = sx + (R() - .5) * w * .3 * (1 + t);
+      g.fillStyle = 'rgba(255,170,110,' + ((.06 + R() * .28) * (1 - t * .6)).toFixed(3) + ')';
+      g.fillRect(x - len / 2, y, len, Math.max(1, 1.4 * s));
+    }
+    skyline(g, R, w, horizon, h, s, '#2A1838', .10, .13, 26, 60);
+    skyline(g, R, w, horizon, h, s, '#0B0814', .22, .24, 34, 70);
+    g.fillStyle = 'rgba(8,6,16,.35)'; g.fillRect(0, horizon, w, 6 * s);
+    const vig = g.createRadialGradient(w / 2, h * .55, h * .25, w / 2, h * .55, Math.max(w, h) * .78);
+    vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,.6)');
+    g.fillStyle = vig; g.fillRect(0, 0, w, h);
+    grain = grain || makeGrain();
+    g.globalAlpha = .07; g.fillStyle = g.createPattern(grain, 'repeat'); g.fillRect(0, 0, w, h); g.globalAlpha = 1;
+  }
+  let raf = 0;
+  const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); };
+  if (cv) {
+    if ('ResizeObserver' in window) new ResizeObserver(schedule).observe(cv); else window.addEventListener('resize', schedule);
+    schedule();
+  }
+
+  /* ---------- La maquette du panneau ---------- */
+  const FR = ['— Tu crois qu’on peut lire ça partout?', '— Partout. Même sans fichier.'];
+  const EN = ['— You think we can read this anywhere?', '— Anywhere. Even without a file.'];
+  const subEl = $('subtitle');
+  const subLines = subEl ? subEl.querySelectorAll('span') : [];
+  const countEl = $('m-count');
+  function setLang(l) {
+    const L = l === 'en' ? EN : FR;
+    if (subLines.length < 2) return;
+    subLines[0].textContent = L[0]; subLines[1].textContent = L[1];
+    subEl.setAttribute('lang', l === 'en' ? 'en' : 'fr-CA');
+    if (countEl) countEl.textContent = [...L[0]].length + ' et ' + [...L[1]].length;
+  }
+  document.querySelectorAll('input[name="m-lang"]').forEach(i => i.addEventListener('change', () => setLang(i.value)));
+  const chipText = $('chip-text'), srcNote = $('m-src-note');
+  const SRC = {
+    ia: ['IA · pré-écoute', 'Rien à fournir' + NB + ': l’IA écrit à partir du son.'],
+    file: ['Fichier · recalé', 'film.fr.srt, recalé tout seul sur la voix.']
+  };
+  document.querySelectorAll('input[name="m-src"]').forEach(i => i.addEventListener('change', () => {
+    const v = SRC[i.value]; if (!v) return; chipText.textContent = v[0]; srcNote.textContent = v[1];
+  }));
+  let off = 0;
+  const offEl = $('m-off'), offNote = $('m-off-note');
+  const fmtOff = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v / 10).toFixed(1).replace('.', ',') + NB + 's';
+  function setOff(v) {
+    off = Math.max(-50, Math.min(50, v));
+    offEl.textContent = fmtOff(off);
+    offNote.textContent = off === 0 ? 'Calé tout seul. Rien à régler.' : 'Décalé à la main de ' + fmtOff(off) + ', retenu pour ce site.';
+  }
+  $('m-minus').addEventListener('click', () => setOff(off - 1));
+  $('m-plus').addEventListener('click', () => setOff(off + 1));
+  const sw = $('m-on');
+  sw.addEventListener('click', () => {
+    const on = sw.getAttribute('aria-checked') !== 'true';
+    sw.setAttribute('aria-checked', String(on));
+    subEl.classList.toggle('off', !on);
+  });
+
+  /* ---------- Le labo du décalage ---------- */
+  const W = 16, CUT = 2100, CUT_LEN = 40, RATIO = 23.976 / 25;
+  const LINES = [];
+  (() => {
+    const R = mulberry32(20261124); let t = 14;
+    while (t < 7300) {
+      const d = 1.1 + R() * 3.1; LINES.push([t, t + d]);
+      let gap = .35 + R() * 2.4; if (R() < .12) gap += 4 + R() * 9;
+      t += d + gap;
+    }
+  })();
+  const CAUSES = {
+    logo: { f: x => x + 5, why: 'Le fichier vient d’une version qui a 5' + NB + 'secondes de logo en plus au début. Tout arrive 5' + NB + 's trop tard, du début à la fin.' },
+    vitesse: { f: x => x * RATIO, why: 'Le fichier a été fait pour une version européenne à 25' + NB + 'images par seconde. Ta vidéo tourne à 23,976' + NB + ': l’écart grandit de près de 2,5' + NB + 's par minute.' },
+    coupe: { f: x => (x >= CUT ? x + CUT_LEN : x), why: 'Ta version a une scène de 40' + NB + 'secondes en moins, à 35:00. Avant la coupe, tout va bien. Après, tout arrive 40' + NB + 's trop tard.' }
+  };
+  const ident = x => x;
+  const moment = $('moment'), momentOut = $('moment-out'), why = $('lab-why'), big = $('lab-big'), detail = $('lab-detail'), btn = $('recale');
+  const tv = $('track-voice'), ts = $('track-sub'), ruler = $('ruler');
+  let cause = 'vitesse', recale = false;
+  const fCur = () => (recale ? ident : CAUSES[cause].f);
+  const pad2 = n => String(n).padStart(2, '0');
+  const tc = sec => { sec = Math.max(0, Math.round(sec)); return pad2(Math.floor(sec / 3600)) + ':' + pad2(Math.floor(sec / 60) % 60) + ':' + pad2(sec % 60); };
+  const dur = sec => {
+    if (sec < 59.95) return sec.toFixed(1).replace('.', ',') + NB + 's';
+    const tot = Math.round(sec), m = Math.floor(tot / 60), r = tot % 60;
+    return r ? m + NB + 'min' + NB + r + NB + 's' : m + NB + 'min';
+  };
+  const center = () => +moment.value * 60;
+  const startT = () => center() - W / 2;
+  function visible(f, T) {
+    const out = [];
+    for (let i = 0; i < LINES.length; i++) { const a = f(LINES[i][0]), b = f(LINES[i][1]); if (b > T && a < T + W) out.push(i); }
+    return out;
+  }
+  function lastStarted(f, c) {
+    let k = -1;
+    for (let i = 0; i < LINES.length; i++) { if (f(LINES[i][0]) <= c) k = i; else if (LINES[i][0] > c + 400) break; }
+    return k;
+  }
+  function place(el, a, b, T) { el.style.left = ((a - T) / W * 100) + '%'; el.style.width = Math.max(.8, (b - a) / W * 100) + '%'; }
+  function mk(cls, i) { const el = document.createElement('div'); el.className = 'blk ' + cls; const sp = document.createElement('span'); sp.textContent = String(i + 1); el.appendChild(sp); return el; }
+  const subEls = new Map();
+  function renderVoice(T) {
+    const c = T + W / 2; const frag = document.createDocumentFragment();
+    for (const i of visible(ident, T)) {
+      const a = LINES[i][0], b = LINES[i][1]; const el = mk('blk-voice', i);
+      if (a <= c && c < b) el.classList.add('now');
+      place(el, a, b, T); frag.appendChild(el);
+    }
+    tv.replaceChildren(frag);
+  }
+  function renderSub(T, f, keep) {
+    const want = new Set(keep || visible(f, T));
+    for (const [i, el] of subEls) if (!want.has(i)) { el.remove(); subEls.delete(i); }
+    const c = T + W / 2;
+    for (const i of want) {
+      let el = subEls.get(i);
+      if (!el) { el = mk('blk-sub', i); subEls.set(i, el); ts.appendChild(el); }
+      const a = f(LINES[i][0]), b = f(LINES[i][1]);
+      place(el, a, b, T); el.classList.toggle('now', a <= c && c < b);
+    }
+  }
+  function readout() {
+    const c = center(), f = fCur();
+    const i = lastStarted(ident, c), j = lastStarted(f, c);
+    const delta = f(c) - c;
+    big.classList.remove('is-ok', 'is-bad');
+    if (recale) {
+      big.textContent = 'Calé'; big.classList.add('is-ok');
+      detail.textContent = 'On entend la réplique n°' + NB + (i + 1) + ' et l’écran affiche la n°' + NB + (i + 1) + '. Deux répliques comme repères ont suffi, ou l’IA qui écoute.';
+      btn.textContent = 'Revoir le décalage';
+      return;
+    }
+    btn.textContent = 'Recaler';
+    if (Math.abs(delta) < .05) {
+      big.textContent = 'Calé'; big.classList.add('is-ok');
+      detail.textContent = cause === 'coupe' ? 'Aucun écart pour l’instant. La coupe est à 35:00' + NB + ': avance le moment du film.' : 'Aucun écart à ce moment-ci.';
+      return;
+    }
+    big.classList.add('is-bad');
+    big.textContent = dur(Math.abs(delta)) + (delta < 0 ? ' d’avance' : ' de retard');
+    if (j === i) detail.textContent = 'L’écart est encore petit' + NB + ': c’est la bonne réplique, mais un peu décalée.';
+    else if (j > i) detail.textContent = 'On en est à la réplique n°' + NB + (i + 1) + '. L’écran affiche déjà la n°' + NB + (j + 1) + '.';
+    else detail.textContent = 'On en est à la réplique n°' + NB + (i + 1) + '. L’écran en est encore à la n°' + NB + (j + 1) + '.';
+  }
+  function render() {
+    const T = startT();
+    ts.classList.remove('anim');
+    momentOut.textContent = tc(center());
+    const r = ruler.children; r[0].textContent = tc(T); r[1].textContent = tc(T + W / 2); r[2].textContent = tc(T + W);
+    renderVoice(T); renderSub(T, fCur()); readout();
+  }
+  let settle = 0;
+  function toggleRecale() {
+    const T = startT(); const fOld = fCur(); recale = !recale; const fNew = fCur();
+    const union = new Set([...visible(fOld, T), ...visible(fNew, T)]);
+    ts.classList.remove('anim');
+    renderSub(T, fOld, union);
+    void ts.offsetWidth;
+    if (!reduce) ts.classList.add('anim');
+    renderSub(T, fNew, union);
+    readout();
+    clearTimeout(settle);
+    settle = setTimeout(() => { ts.classList.remove('anim'); renderSub(startT(), fCur()); }, reduce ? 0 : 760);
+  }
+  btn.addEventListener('click', toggleRecale);
+  document.querySelectorAll('input[name="cause"]').forEach(inp => inp.addEventListener('change', () => {
+    cause = inp.value; recale = false; why.textContent = CAUSES[cause].why; render();
+  }));
+  moment.addEventListener('input', render);
+  why.textContent = CAUSES[cause].why;
+  render();
+})();
+</script>
+</body></html>

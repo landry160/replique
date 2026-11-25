@@ -1,0 +1,1219 @@
+// Script de l'extension dans chaque page (et chaque cadre) : trouve la vidéo, affiche les sous-titres
+// sur l'image, en plein écran aussi, et les obtient d'un fichier, de l'écoute gratuite de Chrome
+// ou de la pré-écoute (le son déjà chargé par le lecteur, transcrit par Whisper avant qu'on l'entende).
+(() => {
+  'use strict';
+  const STP = globalThis.STP;
+  // Déjà actif dans ce cadre ? Après une mise à jour de l'extension, l'ancien script est coupé de Chrome :
+  // le panneau en réinjecte un, qui doit repartir à neuf.
+  if (!STP || (typeof STP.contenuActif === 'function' && STP.contenuActif())) return;
+  STP.contenuActif = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } };
+  document.querySelectorAll('stp-sous-titres').forEach((n) => n.remove());
+
+  const F = STP.FREQ;
+  // actif : true = allumé par la personne sur ce site, false = éteint par elle, absent = selon « s'active tout seul »
+  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature' };
+  const enCadre = window.top !== window;
+  // Le site visité (celui de l'onglet), même depuis le cadre d'un lecteur intégré : Chrome le donne (ancestorOrigins) ;
+  // Firefox aussi depuis peu (151 l'a ; pas les versions plus anciennes, dès 128) : sinon on le demande au service de
+  // fond (voir chargerReglages). Le test Firefox du lecteur intégré coupe ancestorOrigins pour garder ce cas couvert.
+  let siteConnu = !enCadre;
+  let site = (() => {
+    try { const ao = location.ancestorOrigins; if (ao && ao.length) { siteConnu = true; return new URL(ao[ao.length - 1]).hostname || 'local'; } } catch (e) { /* rien */ }
+    return location.hostname || 'local';
+  })();
+  // L'écoute gratuite demande la reconnaissance vocale du navigateur, branchée sur le son de la vidéo (Chrome).
+  // Firefox n'en a pas encore : l'IA y écoute avec la clé Groq (pré-écoute) ; un fichier marche partout.
+  const ecouteGratuitePossible = typeof (window.SpeechRecognition || window.webkitSpeechRecognition) === 'function'
+    && typeof HTMLMediaElement.prototype.captureStream === 'function';
+
+  let reglages = { ...DEFAUTS };
+  let cleGroq = false;
+  let autoGlobal = true;   // « s'active tout seul sur chaque vidéo » (réglage général)
+  // jeton : annule un démarrage en cours quand un autre commence ; eteint : la PERSONNE a éteint (panneau)
+  const C = { video: null, affichage: null, mode: 'arret', fichier: null, ia: new STP.Repliques(), live: null, pre: null, secours: null, message: '', ton: 'info', boucle: 0, dernierTexte: null, jeton: 0, eteint: false, aRapporte: false, langueEntendue: null, votesLangue: { fr: 0, en: 0 }, souris: 0, titre: '' };
+
+  // Demande au script de la page de garder le son en mémoire dès maintenant (site déjà activé en mode précis)
+  const garder = () => { try { window.postMessage({ __soustitres: 'garder' }, '*'); } catch (e) { /* rien */ } };
+
+  const vivante = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } };
+  function versFond(msg) {
+    if (!vivante()) return Promise.resolve(null);
+    try { return chrome.runtime.sendMessage(msg).catch(() => null); } catch (e) { return Promise.resolve(null); }
+  }
+
+  async function chargerReglages() {
+    try {
+      if (!siteConnu) { const r = await versFond({ type: 'site?' }); if (r && r.site) site = r.site; siteConnu = true; }
+      const d = await chrome.storage.local.get(['sites', 'defauts', 'cleGroq', 'auto']);
+      const duSite = { ...((d.sites || {})[site] || {}) };
+      // Réglages de la version 0.1 : « actif: false » y voulait dire « pas encore allumé »,
+      // pas « éteint par la personne » ; seul un choix fait avec la 0.2 (v: 2) empêche de partir tout seul.
+      if (duSite.v !== 2 && duSite.actif === false) delete duSite.actif;
+      reglages = { ...DEFAUTS, ...(d.defauts || {}), ...duSite };
+      cleGroq = !!String(d.cleGroq || '').trim();
+      autoGlobal = d.auto !== false;
+    } catch (e) { /* extension rechargée */ }
+  }
+  try {
+    chrome.storage.onChanged.addListener((ch, zone) => {
+      if (zone !== 'local') return;
+      if (ch.cleGroq) cleGroq = !!String(ch.cleGroq.newValue || '').trim();
+      if (ch.auto) autoGlobal = ch.auto.newValue !== false;
+    });
+  } catch (e) { /* extension rechargée */ }
+
+  // S'allumer tout seul ? Oui si la personne l'a allumé sur ce site, jamais si elle l'a éteint ;
+  // sinon selon « s'active tout seul », et seulement pour une vidéo qui joue avec le son (pas les aperçus muets).
+  function demarrageAuto(v) {
+    if (!v) return false;
+    if (reglages.actif === true) return true;
+    if (reglages.actif === false || !autoGlobal) return false;
+    return !v.muted && v.volume > 0;
+  }
+
+  // Langue du film entendue par Whisper, retenue quand elle se confirme : deux extraits de plus que l'autre langue,
+  // ou un seul s'il dit comme le titre de la page (un seul extrait de musique peut se tromper). Ensuite, elle est
+  // imposée à Whisper pour tout le film.
+  function voterLangue(l) {
+    if (l !== 'fr' && l !== 'en') return;
+    const v = C.votesLangue, autre = l === 'fr' ? 'en' : 'fr';
+    v[l]++;
+    if (v[l] - v[autre] >= 2 || (v[autre] === 0 && STP.devinerLangue(document.title) === l)) C.langueEntendue = l;
+  }
+  function oublierLangueEntendue() { C.langueEntendue = null; C.votesLangue = { fr: 0, en: 0 }; }
+
+  // Langue du film : choisie dans le panneau, sinon entendue par Whisper, sinon devinée d'après le titre de la page
+  function langueDuFilm() {
+    if (reglages.langueFilm === 'fr' || reglages.langueFilm === 'en') return reglages.langueFilm;
+    if (C.langueEntendue) return C.langueEntendue;
+    const meta = (s) => { const m = document.querySelector(s); return m ? (m.getAttribute('content') || '') : ''; };
+    return STP.devinerLangue(document.title)
+      || STP.devinerLangue(meta('meta[property="og:title"]') + ' ' + meta('meta[name="description"]'))
+      || (/^en/i.test(navigator.language || '') ? 'en' : 'fr');
+  }
+
+  // ---------- Trouver la vidéo principale ----------
+  function toutesLesVideos(profond) {
+    const liste = Array.from(document.getElementsByTagName('video'));
+    if ((profond || !liste.length) && document.body) {
+      const pile = [document.body];
+      let n = 0;
+      while (pile.length && n < 6000) {
+        const el = pile.pop(); n++;
+        if (el.shadowRoot) { liste.push(...el.shadowRoot.querySelectorAll('video')); pile.push(...el.shadowRoot.children); }
+        pile.push(...el.children);
+      }
+    }
+    return [...new Set(liste)];
+  }
+  function score(v) {
+    const r = v.getBoundingClientRect();
+    if (r.width < 160 || r.height < 90) return 0;
+    const w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+    const h = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    let s = Math.max(w * h, 1);
+    if (!v.paused && !v.ended) s *= 2;
+    if (v.readyState >= 2) s *= 1.2;
+    return s;
+  }
+  function videoPrincipale(profond) {
+    let meilleure = null, max = 0;
+    for (const v of toutesLesVideos(profond)) { const s = score(v); if (s > max) { max = s; meilleure = v; } }
+    return meilleure;
+  }
+  function surVideo(profond) {
+    // Pendant les sous-titres, on garde la même vidéo tant qu'elle est là (pas de saut vers une pub ou un aperçu)
+    const garder = C.video && C.video.isConnected && C.mode !== 'arret' && score(C.video) > 0;
+    const v = garder ? C.video : videoPrincipale(profond);
+    if (v !== C.video) {
+      const avant = C.video;
+      C.video = v;
+      if (v && C.mode !== 'arret' && avant) demarrer();
+      if (!v && avant) arreter(true);
+      rapporter(true);
+    }
+    return C.video;
+  }
+
+  // ---------- L'affichage sur l'image ----------
+  function contient(a, b) { let n = b; while (n) { if (n === a) return true; n = n.parentNode || n.host; } return false; }
+  function pleinEcran() { let el = document.fullscreenElement; while (el && el.shadowRoot && el.shadowRoot.fullscreenElement) el = el.shadowRoot.fullscreenElement; return el; }
+
+  // Un mot sans sa ponctuation ni ses majuscules (pour reconnaître un mot déjà affiché)
+  const motNu = (m) => String(m || '').toLowerCase().replace(/[^\p{L}\p{N}'’-]/gu, '');
+
+  class Affichage {
+    constructor() {
+      const hote = this.hote = document.createElement('stp-sous-titres');
+      hote.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;display:block;';
+      const ombre = hote.attachShadow({ mode: 'open' });
+      // Construit élément par élément. (Les règles Trusted Types d'une page comme YouTube ne s'appliquent pas
+      // aux scripts d'extension — vérifié le 24 nov. —, mais l'affichage n'a pas besoin d'innerHTML de toute façon.)
+      const style = document.createElement('style');
+      // Style « Signature » (par défaut, aux couleurs cuivre de Verbe) : les deux lignes réunies sur une même plaque
+      // de verre brun, liseré cuivré ; en pré-écoute, le mot prononcé s'allume en cuivre, les mots à venir sont estompés.
+      // Styles au choix : « fond » (une plaque par ligne) et « contour » (blanc contouré classique).
+      // Le texte monte quand les commandes du lecteur sont visibles.
+      style.textContent =
+        '.zone{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:0 5% 7%;box-sizing:border-box;overflow:hidden;transition:padding-bottom .25s ease}' +
+        '.boite{display:flex;flex-direction:column;align-items:center;gap:.14em;max-width:88%;text-align:center;color:#fff;' +
+        'font:600 var(--taille,22px)/1.3 "STP Inter","Segoe UI Variable Display","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;letter-spacing:.004em}' +
+        '.boite:empty{display:none}.boite > span{display:block}.boite.fond{gap:0}' +
+        '.boite.fond > span{background:rgba(16,12,10,.74);padding:.05em .45em .09em;border-radius:.2em;' +
+        'text-shadow:0 1px 2px rgba(0,0,0,.45)}' +
+        '.boite.contour > span{text-shadow:0 0 2px #000,0 0 3px #000,0 1px 4px rgba(0,0,0,.85)}' +
+        '.carte{display:inline-block;padding:.32em .95em .4em;border-radius:.62em;color:#F7F1EC;' +
+        'background:linear-gradient(180deg,rgba(30,22,17,.7),rgba(16,12,10,.8));border:1px solid rgba(233,163,95,.26);' +
+        'box-shadow:0 12px 34px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.07);-webkit-backdrop-filter:blur(14px) saturate(130%);backdrop-filter:blur(14px) saturate(130%)}' +
+        '.carte .ligne{display:block;text-shadow:0 1px 2px rgba(0,0,0,.35)}' +
+        '.carte.entree{animation:stp-entree .2s cubic-bezier(.2,.7,.2,1)}' +
+        '.mot.nouveau{animation:stp-mot .24s ease-out}' +
+        '.suivi .mot{color:rgba(247,241,236,.6);transition:color .14s ease,text-shadow .14s ease}' +
+        '.suivi .mot.dit{color:#F7F1EC}' +
+        '.suivi .mot.courant{color:#F5C99D;text-shadow:0 0 16px rgba(233,163,95,.55),0 1px 2px rgba(0,0,0,.4)}' +
+        '@keyframes stp-entree{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}' +
+        '@keyframes stp-mot{from{opacity:0}to{opacity:1}}' +
+        '.puce{position:absolute;top:12px;left:12px;max-width:72%;font:600 13px/1.35 "STP Inter","Segoe UI",system-ui,sans-serif;color:#F7F1EC;background:rgba(22,16,12,.8);' +
+        'border:1px solid rgba(233,163,95,.3);padding:7px 12px;border-radius:999px;opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .25s}' +
+        '.puce.visible{opacity:1;transform:none}' +
+        '.depot{position:absolute;inset:8px;border:2px dashed rgba(245,201,157,.85);border-radius:14px;display:none;align-items:center;justify-content:center;' +
+        'font:600 18px/1.3 "STP Inter","Segoe UI",system-ui,sans-serif;color:#fff;background:rgba(182,95,39,.26);text-shadow:0 1px 3px #000}' +
+        '.depot.visible{display:flex}' +
+        '@media (prefers-reduced-motion:reduce){.puce,.suivi .mot{transition:none}.carte.entree,.mot.nouveau{animation:none}}';
+      const element = (classe, texte) => { const el = document.createElement('div'); el.className = classe; if (texte) el.textContent = texte; return el; };
+      this.zone = element('zone');
+      this.boite = element('boite');
+      this.puce = element('puce');
+      this.puce.setAttribute('role', 'status');
+      this.depot = element('depot', 'Dépose le fichier de sous-titres ici');
+      this.zone.append(this.boite, this.puce, this.depot);
+      ombre.append(style, this.zone);
+      this.natif = false; this.taille = 1; this.style = 'signature'; this.place = '';
+      this.mots = null; this.spans = []; this.motCourant = -2; this.derniersMots = []; this.aRedessiner = true;
+    }
+    suivre(video) {
+      if (this.video !== video) { this.retirerNatif(); this.video = video; this.place = ''; }
+      this.monter();
+    }
+    monter() {
+      const fs = pleinEcran();
+      if (fs && fs === this.video) {
+        this.natif = true;
+        this.hote.style.display = 'none';
+        if (!this.hote.isConnected) document.documentElement.appendChild(this.hote);
+        return;
+      }
+      if (this.natif) { this.natif = false; this.retirerNatif(); }
+      const parent = fs && contient(fs, this.video) ? fs : document.documentElement;
+      if (this.hote.parentNode !== parent) parent.appendChild(this.hote);
+      this.place = '';
+    }
+    positionner() {
+      if (this.natif || !this.video) return;
+      const r = this.video.getBoundingClientRect(), s = this.hote.style;
+      if (r.width < 40 || r.height < 30) { if (s.display !== 'none') s.display = 'none'; this.place = ''; return; }
+      // Commandes du lecteur probablement visibles (vidéo en pause, ou souris bougée sur la vidéo) : le texte monte
+      const releve = this.video.paused || Date.now() - C.souris < 2600;
+      const cle = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), this.taille, releve, this.style].join(',');
+      if (cle === this.place) return;
+      this.place = cle;
+      s.display = 'block';
+      s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = r.width + 'px'; s.height = r.height + 'px';
+      const px = Math.max(15, Math.min(40, r.height * 0.045)) * (this.taille || 1);
+      this.zone.style.setProperty('--taille', px.toFixed(1) + 'px');
+      this.zone.style.paddingBottom = Math.round(r.height * (releve ? 0.15 : 0.065)) + 'px';
+      const style = { contour: 'contour', boite: 'fond' }[this.style] || 'signature';
+      if (!this.boite.classList.contains(style)) { this.boite.classList.remove('signature', 'fond', 'contour'); this.boite.classList.add(style); this.aRedessiner = true; }
+    }
+    // cue : la réplique (pré-écoute), avec l'heure de chaque mot quand on la connaît
+    afficher(texte, langue, cue) {
+      if (this.natif) { this.texteNatif(texte); return; }
+      this.boite.lang = langue || '';
+      const lignes = STP.couperLignes(texte);
+      this.mots = null; this.motCourant = -2;
+      this.boite.classList.remove('suivi');
+      if (!lignes.length) { this.boite.replaceChildren(); this.derniersMots = []; return; }
+      if (this.style !== 'signature') {
+        this.boite.replaceChildren(...lignes.map((l) => { const sp = document.createElement('span'); sp.textContent = l; return sp; }));
+        this.derniersMots = [];
+        return;
+      }
+      const etaitVide = !this.boite.childElementCount;
+      const carte = document.createElement('div');
+      carte.className = 'carte' + (etaitVide ? ' entree' : '');
+      const spans = [];
+      for (const l of lignes) {
+        const ligne = document.createElement('div');
+        ligne.className = 'ligne';
+        l.split(' ').forEach((m, i) => { if (i) ligne.append(' '); const sp = document.createElement('span'); sp.className = 'mot'; sp.textContent = m; ligne.append(sp); spans.push(sp); });
+        carte.append(ligne);
+      }
+      // Écoute en direct : seuls les mots nouveaux apparaissent en fondu. Le texte qui défile, un mot corrigé
+      // ou une ponctuation ajoutée (« bonjour » → « Bonjour, ») ne refont pas clignoter ce qui était déjà là.
+      const textes = spans.map((s) => motNu(s.textContent)), avant = this.derniersMots;
+      if (!etaitVide && !cue && avant.length) {
+        let deja = 0;
+        for (let o = 0; o < avant.length && deja < textes.length; o++) {
+          let n = 0;
+          while (o + n < avant.length && n < textes.length && avant[o + n] === textes[n]) n++;
+          if (n > deja) deja = n;
+        }
+        for (let i = deja; i < spans.length; i++) spans[i].classList.add('nouveau');
+      }
+      this.derniersMots = textes;
+      this.boite.replaceChildren(carte);
+      // Le mot prononcé s'allume : seulement avec l'heure de chaque mot, et sans traduction (mots différents)
+      if (cue && cue.mots && !cue.orig && cue.mots.length === spans.length) { this.mots = cue.mots; this.spans = spans; this.boite.classList.add('suivi'); }
+    }
+    suivreMots(t) {
+      if (!this.mots) return;
+      let k = -1;
+      for (let i = 0; i < this.mots.length; i++) { if (this.mots[i].t0 <= t + 0.04) k = i; else break; }
+      if (k === this.motCourant) return;
+      this.motCourant = k;
+      this.spans.forEach((sp, i) => { sp.classList.toggle('dit', i < k); sp.classList.toggle('courant', i === k); });
+    }
+    texteNatif(texte) {
+      const v = this.video;
+      if (!v) return;
+      try {
+        if (!this.piste || this.pisteDe !== v) { this.piste = v.addTextTrack('subtitles', 'Réplique', reglages.langueSous); this.pisteDe = v; }
+        this.piste.mode = 'showing';
+        if (this.cue) { try { this.piste.removeCue(this.cue); } catch (e) { /* déjà retirée */ } this.cue = null; }
+        if (texte) {
+          const t = v.currentTime;
+          this.cue = new VTTCue(Math.max(0, t - 0.05), t + 600, STP.couperLignes(texte).join('\n'));
+          this.piste.addCue(this.cue);
+        }
+      } catch (e) { /* piste impossible */ }
+    }
+    retirerNatif() {
+      if (!this.piste) return;
+      if (this.cue) { try { this.piste.removeCue(this.cue); } catch (e) { /* rien */ } this.cue = null; }
+      try { this.piste.mode = 'disabled'; } catch (e) { /* rien */ }
+    }
+    signaler(message, duree = 3800) {
+      if (!message) return;
+      this.puce.textContent = message;
+      this.puce.classList.add('visible');
+      clearTimeout(this.minuteriePuce);
+      this.minuteriePuce = setTimeout(() => this.puce.classList.remove('visible'), duree);
+    }
+    zoneDepot(visible) { this.depot.classList.toggle('visible', !!visible); }
+    detruire() { this.retirerNatif(); this.hote.remove(); }
+  }
+
+  // La police Inter de Verbe, ajoutée à la page pour les sous-titres (sinon la police du système prend le relais).
+  // Le jeu « latin » suffit au français et à l'anglais (é, à, ç, œ, guillemets, tirets…).
+  let policePrete = false;
+  function chargerPolice() {
+    if (policePrete) return;
+    policePrete = true;
+    try {
+      const plage = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD';
+      const f = new FontFace('STP Inter', 'url("' + chrome.runtime.getURL('polices/inter-latin.woff2') + '") format("woff2")', { weight: '400 900', unicodeRange: plage, display: 'swap' });
+      document.fonts.add(f);
+      f.load().catch(() => { /* police refusée par le site : celle du système prend le relais */ });
+    } catch (e) { /* rien */ }
+  }
+
+  function assurerAffichage() {
+    if (!C.video) return null;
+    chargerPolice();
+    if (!C.affichage) C.affichage = new Affichage();
+    C.affichage.taille = +reglages.taille || 1;
+    C.affichage.style = reglages.style;
+    C.affichage.suivre(C.video);
+    C.affichage.positionner();
+    return C.affichage;
+  }
+
+  document.addEventListener('fullscreenchange', () => { if (C.affichage) { C.affichage.monter(); C.dernierTexte = null; } }, true);
+
+  // ---------- Ce qui s'affiche à chaque instant ----------
+  // Ce qui s'affiche au temps t : { texte, cue } (cue = la réplique de la pré-écoute, avec l'heure de ses mots)
+  function texteA(t) {
+    if (C.mode === 'fichier') { const c = C.fichier && C.fichier.repliques.active(t, C.fichier.echelle || 1, +reglages.decalage || 0); return { texte: c ? c.texte : '', cue: null }; }
+    if (C.mode === 'precis') {
+      const c = C.ia.active(t, 1, +reglages.decalage || 0);
+      if (c) return { texte: c.texte, cue: c };
+      return { texte: C.secours ? C.secours.texteActuel() : '', cue: null };   // rien de prêt ici : l'écoute en direct prend le relais
+    }
+    if (C.mode === 'gratuit' && C.live) return { texte: C.live.texteActuel(), cue: null };
+    return { texte: '', cue: null };
+  }
+  function boucle() {
+    C.boucle = 0;
+    if (C.mode === 'arret' || !C.video || !C.affichage) return;
+    if (!C.video.isConnected) { surVideo(); return; }
+    C.affichage.positionner();
+    const t = C.video.currentTime, { texte, cue } = texteA(t);
+    // Redessiner quand le texte change, quand une autre réplique commence (même texte, autres heures de mots),
+    // ou quand le style change
+    if (texte !== C.dernierTexte || cue !== C.derniereCue || C.affichage.aRedessiner) {
+      C.dernierTexte = texte; C.derniereCue = cue; C.affichage.aRedessiner = false;
+      C.affichage.afficher(texte, reglages.langueSous, cue);
+    }
+    C.affichage.suivreMots(t - (+reglages.decalage || 0));
+    C.boucle = requestAnimationFrame(boucle);
+  }
+  const lancerBoucle = () => { if (!C.boucle) C.boucle = requestAnimationFrame(boucle); };
+
+  // ---------- État visible (panneau et puce sur la vidéo) ----------
+  function etat(ton, message, puce = true) {
+    C.ton = ton; C.message = message;
+    if (puce && C.affichage && message) C.affichage.signaler(message, ton === 'erreur' || ton === 'alerte' ? 6000 : 3800);
+    rapporter();
+  }
+  function etatPublic() {
+    const v = C.video, r = v ? v.getBoundingClientRect() : null;
+    return {
+      site, url: location.href.slice(0, 300), cadre: enCadre,
+      video: v ? { largeur: Math.round(r.width), hauteur: Math.round(r.height), lecture: !v.paused, protege: !!v.mediaKeys, temps: +v.currentTime.toFixed(1) } : null,
+      reglages: { ...reglages }, mode: C.mode, message: C.message, ton: C.ton, cle: cleGroq,
+      langueFilm: langueDuFilm(), langueAuto: !(reglages.langueFilm === 'fr' || reglages.langueFilm === 'en'), auto: autoGlobal, ecouteGratuite: ecouteGratuitePossible,
+      fichier: C.fichier ? { nom: C.fichier.nom, repliques: C.fichier.repliques.taille, recalage: C.recalage ? C.recalage.etat : null } : null,
+      ia: { repliques: C.ia.taille, avance: C.pre ? +C.pre.avance().toFixed(1) : null },
+    };
+  }
+  let minuterieRapport = 0, dernierRapport = 0;
+  function rapporter(maintenant) {
+    if (!C.video && !C.aRapporte) return;
+    const t = Date.now();
+    if (!maintenant && t - dernierRapport < 600) {
+      if (!minuterieRapport) minuterieRapport = setTimeout(() => { minuterieRapport = 0; rapporter(true); }, 600);
+      return;
+    }
+    dernierRapport = t;
+    C.aRapporte = true;
+    versFond({ type: 'etat', etat: etatPublic() });
+  }
+
+  // ---------- Traductions ----------
+  async function traduireRepliques(reps, de, vers) {
+    const lignes = reps.map((c) => c.texte);
+    let r = cleGroq ? await versFond({ type: 'traduire-groq', de, vers, lignes }) : null;
+    if (!r || !r.ok) {
+      const l = await versFond({ type: 'traduire-local', de, vers, textes: lignes });
+      if (l && l.ok) r = { ok: true, lignes: l.textes };
+    }
+    if (r && r.ok && Array.isArray(r.lignes) && r.lignes.length === lignes.length) {
+      return reps.map((c, i) => ({ ...c, orig: c.texte, texte: String(r.lignes[i] || c.texte).trim() }));
+    }
+    etat('alerte', 'Traduction indisponible pour l’instant : texte original affiché.');
+    return reps;
+  }
+
+  // ---------- Écoute gratuite : la reconnaissance vocale de Chrome branchée sur le son de la vidéo ----------
+  class EcouteGratuite {
+    constructor(video, options = {}) {
+      this.discret = !!options.discret;   // en secours de la pré-écoute : pas de messages
+      this.video = video; this.de = langueDuFilm(); this.vers = reglages.langueSous;
+      // Le texte défile ligne par ligne : mots des phrases finies (ponctuées) + mots encore provisoires
+      this.finaux = []; this.provisoire = []; this.defilement = new STP.Defilement(42);
+      this.retires = 0; this.generation = 0;   // pour retrouver une phrase déjà affichée (ponctuation affinée)
+      this.ponctuation = { demandees: 0, remplacees: 0, gardees: 0 };   // gardées : réponse refusée, la version rapide reste
+      this.majA = 0; this.final = true; this.actif = false; this.erreurs = 0;
+      this.file = Promise.resolve();   // les traductions s'affichent dans l'ordre des phrases
+    }
+    async demarrer() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) throw new Error('La reconnaissance gratuite n’existe pas dans ce navigateur. Essaie le mode précis.');
+      if (typeof this.video.captureStream !== 'function') throw new Error('Ce navigateur ne permet pas d’écouter le son d’une vidéo.');
+      let flux;
+      try { flux = this.video.captureStream(); } catch (e) { throw new Error('Ce site empêche d’écouter le son de la vidéo.'); }
+      this.flux = flux;
+      let piste = flux.getAudioTracks()[0];
+      if (!piste) {
+        piste = await new Promise((ok) => {
+          const f = (e) => { if (e.track.kind === 'audio') { flux.removeEventListener('addtrack', f); ok(e.track); } };
+          flux.addEventListener('addtrack', f);
+          setTimeout(() => ok(null), 6000);
+        });
+      }
+      if (!piste) throw new Error('Aucun son à écouter pour l’instant : lance la vidéo.');
+      this.piste = piste; this.SR = SR; this.actif = true;
+      this.lancer();
+    }
+    lancer() {
+      if (!this.actif || this.rec) return;
+      if (this.video.paused) { this.enAttente = true; return; }
+      this.enAttente = false;
+      const rec = this.rec = new this.SR();
+      rec.lang = STP.codeReconnaissance(this.de);
+      rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+      rec.onresult = (e) => this.resultat(e);
+      rec.onerror = (e) => this.erreur(e);
+      rec.onend = () => { if (this.rec === rec) this.rec = null; if (this.actif) setTimeout(() => this.lancer(), this.erreurs > 2 ? 2500 : 200); };
+      try { rec.start(this.piste); } catch (e) { this.rec = null; this.erreur({ error: 'demarrage' }); }
+    }
+    reprendre() { if (this.actif && !this.rec) this.lancer(); }
+    resultat(e) {
+      let nouveau = '', provisoire = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) nouveau += r[0].transcript; else provisoire += r[0].transcript; }
+      nouveau = nouveau.replace(/\s+/g, ' ').trim();
+      provisoire = provisoire.replace(/\s+/g, ' ').trim();
+      if (!nouveau && !provisoire) return;
+      if (this.erreurs) { this.erreurs = 0; if (!this.discret) etat('info', 'L’IA écoute…', false); }
+      const t = performance.now();
+      if (t - this.majA > 3500) { this.finaux = []; this.defilement.reinitialiser(); this.retires = 0; this.generation++; }   // après un silence : on repart à zéro
+      this.majA = t;
+      const memeLangue = this.de === this.vers;
+      if (nouveau) this.finaliser(nouveau, memeLangue);
+      // En traduction, on n'affiche que les phrases finies et traduites (une traduction mot à mot bougerait sans cesse)
+      this.provisoire = memeLangue && provisoire ? provisoire.split(' ') : [];
+      this.final = !provisoire;
+    }
+    // La reconnaissance gratuite n'a ni majuscules ni ponctuation. Tout de suite : majuscule, et point ou point
+    // d'interrogation (« est-ce que… », « what… »). Avec une clé Groq, Llama remet ensuite la vraie ponctuation
+    // (virgules, points d'exclamation, phrases coupées), sans changer un mot ; elle remplace la phrase affichée.
+    finaliser(brut, memeLangue) {
+      const vite = STP.ponctuer(brut, this.de);
+      if (memeLangue) {
+        const ref = this.ajouter(vite);
+        if (cleGroq) {
+          this.ponctuation.demandees++;
+          versFond({ type: 'ponctuer', langue: this.de, texte: brut }).then((r) => {
+            if (!this.actif) return;
+            if (r && r.ok && this.remplacer(ref, r.texte)) this.ponctuation.remplacees++; else this.ponctuation.gardees++;
+          });
+        }
+        return;
+      }
+      // À traduire : on attend la phrase bien ponctuée, qui se traduit mieux
+      const fine = cleGroq ? versFond({ type: 'ponctuer', langue: this.de, texte: brut }).then((r) => (r && r.ok ? r.texte : vite)) : Promise.resolve(vite);
+      this.traduire(fine);
+    }
+    ajouter(phrase) {
+      const mots = STP.mots(phrase);
+      const ref = { generation: this.generation, i: this.retires + this.finaux.length, n: mots.length };
+      this.finaux.push(...mots);
+      if (this.finaux.length > 240) { this.finaux.splice(0, 120); this.retires += 120; this.defilement.oublier(120); }
+      this.majA = performance.now();
+      return ref;
+    }
+    // Remplace une phrase déjà affichée par sa version mieux ponctuée (mêmes mots, donc même place à l'écran)
+    remplacer(ref, texte) {
+      const mots = STP.mots(texte);
+      if (!ref || ref.generation !== this.generation || mots.length !== ref.n) return false;
+      const i = ref.i - this.retires;
+      if (i < 0 || i + ref.n > this.finaux.length) return false;
+      this.finaux.splice(i, ref.n, ...mots);
+      return true;
+    }
+    traduire(phraseOuPromesse) {
+      this.file = this.file.then(async () => {
+        const phrase = await phraseOuPromesse;
+        let r = await versFond({ type: 'traduire-local', de: this.de, vers: this.vers, textes: [phrase] });
+        if ((!r || !r.ok) && cleGroq) {
+          const g = await versFond({ type: 'traduire-groq', de: this.de, vers: this.vers, lignes: [phrase] });
+          if (g && g.ok) r = { ok: true, textes: g.lignes };
+        }
+        if (!this.actif) return;
+        if (r && r.ok) { this.ajouter(String(r.textes[0] || phrase)); return; }
+        if (!this.avertiTraduction && !this.discret) {
+          this.avertiTraduction = true;
+          etat('alerte', r && r.code === 'a-preparer'
+            ? 'Traduction à préparer : ouvre le panneau et clique « Préparer la traduction ».'
+            : 'Traduction indisponible : texte original affiché.');
+        }
+        this.ajouter(phrase);
+      });
+    }
+    texteActuel() {
+      if (performance.now() - this.majA > (this.final ? 4000 : 7000)) return '';
+      const mots = this.finaux.concat(this.provisoire);
+      return mots.length ? this.defilement.lignes(mots).join('\n') : '';
+    }
+    erreur(e) {
+      const code = e && e.error;
+      if (code === 'no-speech' || code === 'aborted') return;
+      this.erreurs++;
+      if (this.discret) { if (this.erreurs >= 6) this.arreter(); return; }
+      const MESSAGES = {
+        network: 'La reconnaissance gratuite ne répond pas. Vérifie ta connexion, ou passe au mode précis.',
+        'not-allowed': 'Chrome refuse la reconnaissance gratuite sur ce site.',
+        'service-not-allowed': 'Chrome refuse la reconnaissance gratuite sur ce site.',
+        'audio-capture': 'Le son de la vidéo n’a pas pu être capté.',
+        'language-not-supported': 'Cette langue n’est pas reconnue par la reconnaissance gratuite.',
+      };
+      etat('erreur', MESSAGES[code] || 'La reconnaissance gratuite s’est arrêtée (' + code + ').');
+      if (this.erreurs >= 6) this.arreter();
+    }
+    arreter() {
+      this.actif = false;
+      try { if (this.rec) this.rec.abort(); } catch (e) { /* rien */ }
+      this.rec = null;
+      try { if (this.flux) this.flux.getTracks().forEach((t) => t.stop()); } catch (e) { /* rien */ }
+    }
+  }
+
+  // ---------- Pré-écoute : le son déjà chargé par le lecteur, transcrit avant qu'on l'entende ----------
+  // Les octets du son envoyés par le script de la page. Firefox : ce sont des objets de la page, cloisonnés ; les lecteurs
+  // MP4/WebM qui les parcourent directement échouent (« Permission denied »). C'est la COPIE à nous qui règle ça
+  // (mesuré le 25 nov. : sans elle, la pré-écoute de Firefox ne reçoit plus rien). wrappedJSObject n'y change rien
+  // dans Firefox 151 (mutation équivalente) ; gardé par prudence pour les versions plus anciennes. Chrome : simple copie.
+  function octetsDe(b) {
+    if (!b) return new Uint8Array(0);
+    const vue = new Uint8Array(b.wrappedJSObject || b), copie = new Uint8Array(vue.length);
+    copie.set(vue);
+    return copie;
+  }
+
+  class PreEcoute {
+    // options.surSon : le son seulement, sans transcription (recalage d'un fichier) ; options.surEchec : son illisible
+    constructor(video, options = {}) {
+      this.video = video;
+      this.surSon = options.surSon || null; this.surEchec = options.surEchec || null;
+      this.fiches = new Map(); this.urls = new Map();
+      this.ligne = new STP.LigneSon(); this.pris = new STP.Intervalles(); this.couverts = new STP.Intervalles();
+      this.enVol = 0; this.bonjour = false; this.pcmRecu = false; this.arrete = false; this.pauseJusqua = 0; this.echecs = 0;
+      this.langues = reglages.langueFilm + '>' + reglages.langueSous;
+      this.debut = Date.now();
+      this.journal = { morceaux: 0, silences: 0, erreurs: 0 };
+    }
+    armer() {
+      return new Promise((ok) => {
+        let fait = false;
+        const fin = (v) => { if (!fait) { fait = true; ok(v); } };
+        const canal = new MessageChannel();
+        this.port = canal.port1;
+        this.port.onmessage = (e) => this.recevoir(e.data);
+        this.surBonjour = () => setTimeout(() => fin(this.utiliseMse()), 350);
+        try { window.postMessage({ __soustitres: 'port' }, '*', [canal.port2]); } catch (e) { fin(false); return; }
+        setTimeout(() => fin(false), 1500);
+        this.minuterie = setInterval(() => this.cycle(), 500);
+      });
+    }
+    utiliseMse() {
+      const src = this.video.currentSrc || this.video.src || '';
+      return src.startsWith('blob:') || [...this.fiches.values()].some((f) => this.appartient(f));
+    }
+    appartient(f) {
+      const src = this.video.currentSrc || this.video.src || '', url = this.urls.get(f.ms);
+      return url && src ? url === src : true;
+    }
+    recevoir(m) {
+      if (!m || this.arrete) return;
+      if (m.kind === 'hello') { this.bonjour = true; if (this.surBonjour) this.surBonjour(); return; }
+      if (m.kind === 'ms') { this.urls.set(m.ms, m.url); return; }
+      if (m.kind === 'sb') {
+        const f = this.fiches.get(m.id) || { attente: [], etat: 'nouveau' };
+        Object.assign(f, { id: m.id, ms: m.ms, mime: m.mime });
+        if (m.url) this.urls.set(m.ms, m.url);
+        this.fiches.set(m.id, f);
+        return;
+      }
+      if (m.kind === 'data' || m.kind === 'abort') {
+        try { this.donnees(m); } catch (e) { this.journal.erreurs++; this.journal.derniere = String((e && e.message) || e).slice(0, 160); }
+      }
+    }
+    donnees(m) {
+      const f = this.fiches.get(m.id);
+      if (!f || !this.appartient(f)) return;
+      if (/webm/i.test(f.mime)) { this.donneesWebm(f, m); return; }
+      if (m.kind === 'abort') return;
+      this.donneesMp4(f, m);
+    }
+    // WebM (YouTube) : flux continu, coupé n'importe où ; lu dans l'ordre d'arrivée, décodé dès que le décodeur est prêt
+    donneesWebm(f, m) {
+      if (!f.webm) f.webm = new STP.WebmSon();
+      if (m.kind === 'abort') { f.webm.reinitialiser(); return; }
+      if (m.rupture) f.webm.resynchroniser();
+      const ech = f.webm.pousser(octetsDe(m.bytes), m.offset || 0);
+      const info = f.webm.info;
+      if (info && info.chiffre) { f.etat = 'protege'; this.echec('protege'); return; }
+      if (info && !f.decodeur && f.etat !== 'codec') this.preparerDecodeur(f, info);
+      if (!ech.length) return;
+      if (f.etat === 'ok') f.decodeur.decoder(ech);
+      else { f.attenteEch = (f.attenteEch || []).concat(ech); if (f.attenteEch.length > 30000) f.attenteEch.splice(0, f.attenteEch.length - 30000); }
+    }
+    async preparerDecodeur(f, info) {
+      f.info = info;
+      if (!info.codec) { f.etat = 'codec'; return; }
+      f.etat = 'preparation';
+      const d = f.decodeur = new STP.Decodeur(info, (t, sr, mono) => this.pcm(t, sr, mono), () => { this.journal.erreurs++; });
+      const ok = await d.preparer();
+      if (this.arrete || f.decodeur !== d) return;
+      if (!ok) { f.etat = 'codec'; return; }
+      f.etat = 'ok';
+      if (f.attenteEch && f.attenteEch.length) { d.decoder(f.attenteEch); f.attenteEch = []; }
+    }
+    async donneesMp4(f, m) {
+      const u8 = octetsDe(m.bytes);
+      if (m.init) {
+        const info = STP.fmp4.lireInit(u8);
+        if (!info) { f.etat = 'inconnu'; return; }
+        if (info.chiffre) { f.etat = 'protege'; this.echec('protege'); return; }
+        if (!info.codec) { f.etat = 'codec'; return; }
+        if (f.decodeur) f.decodeur.fermer();
+        f.info = info; f.etat = 'preparation';
+        const d = f.decodeur = new STP.Decodeur(info, (t, sr, mono) => this.pcm(t, sr, mono), () => { this.journal.erreurs++; });
+        const ok = await d.preparer();
+        if (this.arrete || f.decodeur !== d) return;
+        if (!ok) { f.etat = 'codec'; return; }
+        f.etat = 'ok';
+        const file = f.attente; f.attente = [];
+        for (const q of file) this.fragment(f, q);
+        return;
+      }
+      if (f.etat !== 'ok') { f.attente.push(m); if (f.attente.length > 40) f.attente.shift(); return; }
+      this.fragment(f, m);
+    }
+    fragment(f, m) {
+      const ech = STP.fmp4.lireFragment(octetsDe(m.bytes), f.info, m.offset || 0);
+      if (ech.length) f.decodeur.decoder(ech);
+    }
+    pcm(t, sr, mono) {
+      const g = STP.versGrille(t, sr, mono);
+      if (!g) return;
+      if (this.surSon) { this.pcmRecu = true; this.surSon(g); return; }
+      this.ligne.inserer(g);
+      if (!this.pcmRecu) { this.pcmRecu = true; etat('info', 'Pré-écoute active : les sous-titres se préparent en avance.'); }
+      if (!this.prevu) this.prevu = setTimeout(() => { this.prevu = 0; this.lancerMorceaux(); }, 120);
+    }
+    cycle() {
+      if (this.arrete) return;
+      if (this.surSon) {   // son seulement : vérifier qu'il arrive bien
+        if (!this.pcmRecu && !this.video.paused && Date.now() - this.debut > 8000 && !this.signale) { this.signale = true; this.echec('aucun son lisible'); }
+        return;
+      }
+      this.lancerMorceaux();
+      const kp = Math.floor(this.video.currentTime * F);
+      this.ligne.oublierAvant(kp - 60 * F);
+      if (!this.pcmRecu && !this.video.paused && Date.now() - this.debut > 8000 && !this.signale) {
+        this.signale = true;
+        const formats = [...this.fiches.values()].map((f) => f.etat);
+        this.echec(formats.includes('codec') ? 'format de son non pris en charge' : 'format du lecteur non pris en charge');
+        return;
+      }
+      // Secours : l'écoute en direct quand rien n'est prêt (démarrage, saut dans la vidéo), coupée dès que la pré-écoute a de l'avance
+      const a0 = this.avance(), t0 = Date.now();
+      if (a0 >= 8) { this.depuisCouvert = this.depuisCouvert || t0; this.depuisTrou = 0; if (C.secours && t0 - this.depuisCouvert > 6000) arreterSecours(); }
+      else if (a0 < 1 && !this.video.paused) { this.depuisTrou = this.depuisTrou || t0; this.depuisCouvert = 0; if (!C.secours && t0 - this.depuisTrou > 2500) demarrerSecours(); }
+      else { this.depuisTrou = 0; this.depuisCouvert = 0; }
+      if (this.pcmRecu) {
+        const a = this.avance();
+        const msg = a >= 1 ? 'Pré-écoute : ' + Math.round(a) + ' s de sous-titres prêtes d’avance.' : 'Pré-écoute : préparation…';
+        if (C.ton !== 'erreur' && C.ton !== 'alerte' && msg !== C.message) etat('ok', msg, false);
+      }
+    }
+    avance() {
+      const kp = Math.floor(this.video.currentTime * F);
+      let c = this.couverts.contenant(kp);
+      if (!c) return 0;
+      // Un trou de moins de 50 ms (entre deux paquets décodés, vu dans Firefox) ne coupe pas l'avance
+      for (let s; (s = this.couverts.contenant(c[1] + Math.round(0.05 * F))) && s[1] > c[1];) c = [c[0], s[1]];
+      return (c[1] - kp) / F;
+    }
+    choisirMorceau() {
+      const kp = Math.floor(this.video.currentTime * F);
+      let choix = null;
+      for (const s of this.ligne.suites) {
+        if (s.k1 <= kp - F) continue;
+        const x = this.pris.trou(Math.max(s.k0, kp - (F >> 1)));
+        if (x >= s.k1) continue;
+        const y = Math.min(s.k1, this.pris.suivant(x)), L = y - x;
+        const urgent = x - kp < 5 * F;
+        const pause = Date.now() - s.maj;   // depuis quand ce son n'a pas grandi (ms)
+        const borne = y < s.k1 || pause > 2500;   // le trou ne grandira plus
+        // Un morceau court seulement s'il ne grandira plus, ou s'il presse et compte déjà 4 s (ou que le lecteur
+        // a fini sa rafale). YouTube ajoute le son par petits bouts : sans cette règle, le début de chaque vidéo
+        // partait en extraits d'une seconde (transcription pauvre, quota de Groq gaspillé).
+        let coupe = null;
+        if (L >= 14 * F) coupe = 'calme14';
+        else if (L >= 8 * F && (borne || urgent)) coupe = 'calme';
+        else if (L >= 0.3 * F && (borne || (urgent && (L >= 4 * F || pause > 700)))) coupe = 'tout';
+        else if (L > 0 && borne) { this.pris.ajouter(x, y); this.couverts.ajouter(x, y); continue; }
+        if (!coupe) continue;
+        const priorite = Math.abs(x - kp) + (x < kp ? 3 * F : 0);
+        if (!choix || priorite < choix.priorite) choix = { s, x, y, coupe, priorite };
+      }
+      if (!choix) return null;
+      const { s, x, y, coupe } = choix;
+      let b = y;
+      if (coupe !== 'tout') {
+        const haut = coupe === 'calme14' ? x + 14 * F : y;
+        const zone = this.ligne.extraire(s, x + 8 * F, haut);
+        b = Math.min(y, x + 8 * F + STP.pointCalme(zone, 0, zone.length));
+      }
+      this.pris.ajouter(x, b);
+      return { a: x, b, pcm: this.ligne.extraire(s, x, b) };
+    }
+    lancerMorceaux() {
+      if (this.arrete || Date.now() < this.pauseJusqua) return;
+      while (this.enVol < 2) {
+        const m = this.choisirMorceau();
+        if (!m) break;
+        this.envoyer(m);
+      }
+    }
+    envoyer(m) {
+      if (!STP.voixPresente(m.pcm)) { this.couverts.ajouter(m.a, m.b); this.journal.silences++; return; }
+      this.enVol++;
+      this.journal.morceaux++;
+      const debut = m.a / F;
+      // Langue choisie dans le panneau ; sinon celle que Whisper a déjà reconnue pour ce film (et confirmée) ;
+      // sinon aucune : Whisper la reconnaît lui-même
+      const langue = reglages.langueFilm === 'fr' || reglages.langueFilm === 'en' ? reglages.langueFilm : C.langueEntendue;
+      versFond({ type: 'transcrire', wav: STP.enBase64(STP.wav16(m.pcm)), langue }).then(async (rep) => {
+        this.enVol--;
+        if (this.arrete) return;
+        if (!rep || !rep.ok) { this.echecMorceau(m, rep); return; }
+        this.echecs = 0;
+        let reps = STP.repliquesDepuisWhisper(rep.segments, rep.mots, debut);
+        const entendue = STP.langueCourte(rep.langue);
+        voterLangue(entendue);
+        // Un extrait de musique ou de bruit est parfois « entendu » dans une autre langue (vu le 24 nov. : alerte
+        // de traduction sur un film en français) : hors du français et de l'anglais, on garde la langue du film
+        const de = entendue === 'fr' || entendue === 'en' ? entendue : langueDuFilm(), vers = reglages.langueSous;
+        if (reps.length && de && vers && de !== vers) reps = await traduireRepliques(reps, de, vers);
+        if (this.arrete) return;
+        const t = +this.video.currentTime.toFixed(2);
+        for (const c of reps) c.pretA = t;
+        C.ia.ajouter(reps);
+        this.couverts.ajouter(m.a, m.b);
+        this.lancerMorceaux();
+      });
+    }
+    echecMorceau(m, rep) {
+      this.pris.retirer(m.a, m.b);
+      const code = rep && rep.code;
+      if (code === 'cle') { etat('erreur', rep.erreur || 'La clé Groq est refusée.'); this.pauseJusqua = Date.now() + 15000; return; }
+      if (code === 'limite') {
+        const s = Math.min(60, Math.max(5, rep.attente || 20));
+        etat('alerte', 'Limite gratuite de Groq atteinte : reprise dans ' + s + ' s.');
+        this.pauseJusqua = Date.now() + s * 1000;
+        return;
+      }
+      this.echecs++;
+      this.pauseJusqua = Date.now() + Math.min(20000, 1000 * 2 ** this.echecs);
+      if (this.echecs >= 2) etat('alerte', (rep && rep.erreur) || 'Groq ne répond pas : nouvel essai dans un instant.');
+    }
+    recommencer() {
+      this.langues = reglages.langueFilm + '>' + reglages.langueSous;
+      C.ia.vider();
+      this.pris = new STP.Intervalles(); this.couverts = new STP.Intervalles();
+      this.lancerMorceaux();
+    }
+    echec(raison) {
+      if (this.arrete) return;
+      if (this.surSon) { this.arreter(); if (this.surEchec) this.surEchec(raison); return; }
+      if (raison === 'protege') { arreterPre(); C.mode = 'arret'; etat('alerte', 'Vidéo protégée : l’IA ne peut pas l’écouter. Utilise les sous-titres du site, ou un fichier.'); return; }
+      passerEnDirect('Pré-écoute impossible avec ce lecteur (' + raison + ') : l’IA écoute en direct.');
+    }
+    arreter() {
+      this.arrete = true;
+      clearInterval(this.minuterie); clearTimeout(this.prevu);
+      try { this.port.postMessage({ kind: 'stop' }); this.port.close(); } catch (e) { /* rien */ }
+      for (const f of this.fiches.values()) if (f.decodeur) f.decodeur.fermer();
+    }
+    debogage() {
+      return {
+        bonjour: this.bonjour, pcmRecu: this.pcmRecu, enVol: this.enVol, journal: this.journal,
+        fiches: [...this.fiches.values()].map((f) => ({ id: f.id, mime: f.mime, etat: f.etat, codec: f.info && f.info.codec })),
+        suites: this.ligne.suites.map((s) => [+(s.k0 / F).toFixed(2), +(s.k1 / F).toFixed(2)]),
+        couverts: this.couverts.liste.map(([a, b]) => [+(a / F).toFixed(2), +(b / F).toFixed(2)]),
+        avance: +this.avance().toFixed(2),
+      };
+    }
+  }
+
+  // ---------- Recalage automatique d'un fichier sur la voix ----------
+  // Demande d'origine : « souvent, les sous-titres ne suivent pas la vidéo ». Le son vient de la pré-écoute (décodé
+  // avant d'être joué : recalé dès les premières répliques) ou, pour un lecteur simple, de la vidéo pendant qu'elle
+  // joue. Le calcul est dans lib/recalage.js. La personne qui recale à la main garde la main.
+  class Recalage {
+    constructor(video, fichier) {
+      this.video = video; this.fichier = fichier; this.voix = new STP.Voix();
+      this.etat = 'ecoute';   // ecoute → cale ; impossible ; manuel (la personne a recalé elle-même)
+      this.source = null; this.dernierAjout = 0; this.essais = 0; this.dernier = null; this.arrete = false;
+    }
+    async demarrer() {
+      const pre = this.pre = new PreEcoute(this.video, {
+        surSon: (g) => this.voix.ajouterBloc(g.k0, g.data),
+        surEchec: () => { this.pre = null; this.direct(); },
+      });
+      const ok = await pre.armer();
+      if (this.arrete) { pre.arreter(); return; }
+      if (ok) this.source = 'pre-ecoute';
+      else if (this.pre === pre) { pre.arreter(); this.pre = null; this.direct(); }
+      this.minuterie = setInterval(() => this.essayer(), 1500);
+    }
+    // Lecteur sans pré-écoute (vidéo simple) : l'énergie de la bande de la voix, mesurée pendant la lecture
+    direct() {
+      if (this.arrete || this.ctx) return;
+      let flux, ctx;
+      try { flux = this.flux = this.video.captureStream(); ctx = this.ctx = new AudioContext(); } catch (e) { this.impossible(); return; }
+      this.source = 'lecture';
+      const brancher = () => {
+        const piste = flux.getAudioTracks()[0];
+        if (!piste || this.analyse || this.arrete) return;
+        const analyse = this.analyse = new AnalyserNode(ctx, { fftSize: 512 });
+        ctx.createMediaStreamSource(new MediaStream([piste]))
+          .connect(new BiquadFilterNode(ctx, { type: 'highpass', frequency: 250 }))
+          .connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 3500 }))
+          .connect(analyse)
+          .connect(new GainNode(ctx, { gain: 0 }))   // muet : rien ne s'entend en double
+          .connect(ctx.destination);
+        const buf = new Float32Array(analyse.fftSize);
+        this.mesure = setInterval(() => {
+          if (ctx.state === 'suspended') { ctx.resume().catch(() => {}); return; }
+          if (this.video.paused || this.video.seeking) return;
+          analyse.getFloatTimeDomainData(buf);
+          let e = 0;
+          for (let i = 0; i < buf.length; i++) e += buf[i] * buf[i];
+          this.voix.ajouterMesure(this.video.currentTime, e / buf.length);
+        }, 20);
+      };
+      brancher();
+      flux.addEventListener('addtrack', brancher);
+    }
+    impossible() { if (this.etat === 'ecoute') { this.etat = 'impossible'; rapporter(); } }
+    essayer() {
+      if (this.arrete || this.etat === 'impossible') return;
+      if (this.voix.ajouts - this.dernierAjout < 150) return;   // au moins 1,5 s de son nouveau
+      this.dernierAjout = this.voix.ajouts;
+      const t = this.video.currentTime;
+      this.voix.oublierAvant(t - 300);
+      this.essais++;
+      const r = this.dernier = STP.aligner(this.voix, this.fichier.repliques.liste, { de: t - 240, detail: true });
+      if (!r.ok) return;
+      const b = +reglages.decalage || 0, a = this.fichier.echelle || 1;
+      // Une fois calé, on ne bouge plus que pour un vrai saut (passage coupé, publicité insérée)
+      const seuil = this.etat === 'cale' ? 0.4 : 0.1;
+      if (Math.abs(r.decalage - b) < seuil && r.echelle === a) { if (this.etat === 'ecoute') { this.etat = 'cale'; rapporter(); } return; }
+      reglages.decalage = r.decalage; this.fichier.echelle = r.echelle; this.etat = 'cale';
+      C.dernierTexte = null;
+      etat('ok', 'Calé sur la voix : ' + signe(r.decalage) + (r.echelle !== 1 ? ' (fichier fait pour une autre cadence d’images)' : ''));
+    }
+    manuel() { this.etat = 'manuel'; this.arreter(); }
+    arreter() {
+      this.arrete = true;
+      clearInterval(this.minuterie); clearInterval(this.mesure);
+      if (this.pre) { this.pre.arreter(); this.pre = null; }
+      try { if (this.ctx) this.ctx.close(); } catch (e) { /* rien */ }
+      try { if (this.flux) this.flux.getTracks().forEach((p) => p.stop()); } catch (e) { /* rien */ }
+    }
+    debogage() {
+      const d = this.dernier;
+      return {
+        etat: this.etat, source: this.source, essais: this.essais, mesures: this.voix.ajouts,
+        dernier: d ? { ok: !!d.ok, raison: d.raison || null, decalage: d.ok ? d.decalage : null, calees: d.calees ?? null, candidates: d.candidates ?? null } : null,
+      };
+    }
+  }
+  // +2,4 s / −0,8 s / 0,0 s
+  const signe = (s) => (s > 0.04 ? '+' : s < -0.04 ? '−' : '') + Math.abs(s).toFixed(1).replace('.', ',') + ' s';
+
+  function lancerRecalage(v) {
+    if (C.recalage && C.recalage.fichier === C.fichier && C.recalage.video === v && !C.recalage.arrete) return;
+    arreterRecalage();
+    if (!C.fichier) return;
+    C.recalage = new Recalage(v, C.fichier);
+    C.recalage.demarrer();
+  }
+  function arreterRecalage() { if (C.recalage) { C.recalage.arreter(); C.recalage = null; } }
+
+  // La personne recale elle-même (panneau, raccourci clavier) : le recalage automatique s'arrête, elle garde la main
+  function reglerDecalage(valeur) {
+    reglages.decalage = Math.round(valeur * 100) / 100;
+    if (C.recalage && !C.recalage.arrete) C.recalage.manuel();
+    C.dernierTexte = null;
+    if (C.affichage) C.affichage.signaler('Décalage : ' + signe(reglages.decalage), 1800);
+    rapporter(true);
+  }
+
+  // ---------- Démarrer, changer, arrêter ----------
+  function arreterLive() { if (C.live) { C.live.arreter(); C.live = null; } }
+  function arreterSecours() { if (C.secours) { C.secours.arreter(); C.secours = null; } }
+  function demarrerSecours() {
+    if (C.secours || !C.video || !ecouteGratuitePossible) return;
+    const s = C.secours = new EcouteGratuite(C.video, { discret: true });
+    s.demarrer().catch(() => { if (C.secours === s) C.secours = null; });
+  }
+  function arreterPre() { arreterSecours(); if (C.pre) { C.pre.arreter(); C.pre = null; } }
+
+  async function lancerEcouteGratuite(messageAvant) {
+    arreterLive();
+    C.mode = 'gratuit';
+    lancerBoucle();
+    const live = C.live = new EcouteGratuite(C.video);
+    try {
+      await live.demarrer();
+      if (C.live === live && !messageAvant) etat('info', 'L’IA écoute…');
+    } catch (e) {
+      if (C.live === live) C.live = null;
+      etat('erreur', (e && e.message) || String(e));
+    }
+  }
+  function passerEnDirect(message) {
+    arreterPre();
+    if (!ecouteGratuitePossible) { C.mode = 'arret'; etat('alerte', message.replace(/ : l’IA écoute en direct\.$/, '') + ' : dépose un fichier .srt sur la vidéo.'); return; }
+    etat('alerte', message);
+    lancerEcouteGratuite(message);
+  }
+
+  async function demarrer() {
+    const v = C.video || surVideo(true);
+    if (!v) return;
+    const jeton = ++C.jeton;
+    assurerAffichage();
+    C.dernierTexte = null;
+    arreterLive();
+    const veutFichier = reglages.source === 'fichier' || (reglages.source === 'auto' && C.fichier);
+    if (veutFichier) {
+      arreterPre();
+      C.mode = 'fichier';
+      lancerBoucle();
+      if (C.fichier) { etat('ok', 'Fichier : ' + C.fichier.nom + ' (' + C.fichier.repliques.taille + ' répliques)'); lancerRecalage(v); }
+      else etat('info', 'Dépose un fichier .srt ou .vtt sur la vidéo, ou choisis-le dans le panneau.');
+      return;
+    }
+    arreterRecalage();
+    if (v.mediaKeys) {
+      arreterPre();
+      C.mode = 'arret';
+      etat('alerte', 'Vidéo protégée : l’IA ne peut pas l’écouter. Utilise les sous-titres du site, ou un fichier.');
+      return;
+    }
+    let messageAvant = null;
+    // Mode précis : choisi, ou le seul possible (navigateur sans reconnaissance vocale, comme Firefox)
+    if (cleGroq && (reglages.moteur === 'precis' || !ecouteGratuitePossible)) {
+      if (C.pre && C.pre.video === v && !C.pre.arrete) {
+        if (C.pre.langues !== reglages.langueFilm + '>' + reglages.langueSous) C.pre.recommencer();
+        C.mode = 'precis';
+        lancerBoucle();
+        rapporter(true);
+        return;
+      }
+      arreterPre();
+      const pre = new PreEcoute(v);
+      const ok = await pre.armer();
+      if (jeton !== C.jeton) { pre.arreter(); return; }
+      if (ok) {
+        C.pre = pre; C.mode = 'precis';
+        lancerBoucle();
+        demarrerSecours();
+        etat('info', 'Pré-écoute : préparation des sous-titres…');
+        return;
+      }
+      pre.arreter();
+      if (!ecouteGratuitePossible) { C.mode = 'arret'; etat('alerte', 'Pré-écoute impossible avec ce lecteur, et ce navigateur n’a pas d’écoute directe : dépose un fichier .srt sur la vidéo.'); return; }
+      messageAvant = 'Pré-écoute impossible avec ce lecteur : l’IA écoute en direct.';
+    } else {
+      arreterPre();
+      if (!ecouteGratuitePossible) { C.mode = 'arret'; etat('info', 'Dans ce navigateur, l’IA écoute avec une clé Groq gratuite : ajoute-la dans le panneau. Un fichier .srt marche aussi.'); return; }
+      if (reglages.moteur === 'precis') messageAvant = 'Ajoute ta clé Groq dans le panneau pour le mode précis. En attendant, l’écoute gratuite prend le relais.';
+    }
+    if (messageAvant) etat('alerte', messageAvant);
+    await lancerEcouteGratuite(messageAvant);
+  }
+
+  function arreter(silencieux) {
+    C.jeton++;
+    arreterLive(); arreterPre(); arreterRecalage();
+    C.mode = 'arret';
+    if (C.boucle) { cancelAnimationFrame(C.boucle); C.boucle = 0; }
+    C.dernierTexte = null;
+    if (C.affichage) { C.affichage.detruire(); C.affichage = null; }
+    C.message = ''; C.ton = 'info';
+    if (!silencieux) rapporter(true);
+  }
+
+  async function appliquer(nouveaux, relancer) {
+    const avant = reglages;
+    reglages = { ...reglages, ...nouveaux };
+    if (reglages.actif === false) { C.eteint = true; arreter(); return; }
+    C.eteint = false;
+    if (reglages.moteur === 'precis' || !ecouteGratuitePossible) garder();
+    if (C.affichage) { C.affichage.taille = +reglages.taille || 1; C.affichage.style = reglages.style; C.affichage.place = ''; }
+    if (avant.langueFilm !== reglages.langueFilm) oublierLangueEntendue();
+    const change = ['source', 'moteur', 'langueFilm', 'langueSous'].some((k) => avant[k] !== reglages[k]);
+    if (C.mode === 'arret' || change || relancer) await demarrer();
+    else rapporter(true);
+  }
+
+  function chargerFichier(nom, texte) {
+    const liste = STP.lireSousTitres(texte);
+    assurerAffichage();
+    if (!liste.length) { etat('erreur', 'Ce fichier ne contient aucun sous-titre lisible (.srt ou .vtt attendu).'); return false; }
+    C.fichier = { nom: String(nom || 'sous-titres'), repliques: new STP.Repliques(liste) };
+    // Un fichier choisi ou déposé l'emporte ; « L'IA écoute » (source « ia ») repasse à l'IA même s'il reste chargé
+    reglages = { ...reglages, actif: true, decalage: 0, source: 'fichier' };
+    demarrer();
+    return true;
+  }
+
+  // ---------- Raccourcis clavier : Alt+Maj+S, Alt+Maj+R, Alt+Maj+← et → (modifiables dans Chrome) ----------
+  async function sauverSite() {
+    try {
+      const d = await chrome.storage.local.get('sites');
+      const sites = d.sites || {};
+      sites[site] = { ...reglages, v: 2 };
+      await chrome.storage.local.set({ sites });
+    } catch (e) { /* extension rechargée */ }
+  }
+  // Revoir la dernière réplique : retour au début de la réplique en cours (ou de la précédente si elle vient de
+  // commencer) ; sans répliques connues à l'avance (écoute en direct), cinq secondes en arrière
+  function rejouer() {
+    const v = C.video;
+    if (!v) return;
+    const t = v.currentTime;
+    let cible = Math.max(0, t - 5);
+    const liste = C.mode === 'fichier' && C.fichier ? C.fichier.repliques.liste : C.mode === 'precis' ? C.ia.liste : null;
+    if (liste) {
+      const a = C.mode === 'fichier' ? C.fichier.echelle || 1 : 1, b = +reglages.decalage || 0;
+      let debut = null;
+      for (const c of liste) { const d = a * c.debut + b; if (d <= t - 1) debut = d; else break; }
+      if (debut !== null) cible = Math.max(0, debut - 0.3);
+    }
+    v.currentTime = cible;
+    if (v.paused) v.play().catch(() => {});
+    if (C.affichage) C.affichage.signaler('↺ Réplique rejouée', 1500);
+  }
+  async function commande(nom) {
+    if (nom === 'basculer') {   // comme l'interrupteur du panneau : retenu pour ce site
+      if (C.mode !== 'arret') { reglages.actif = false; C.eteint = true; arreter(); } else await appliquer({ actif: true });
+      await sauverSite();
+      return;
+    }
+    if (C.mode === 'arret') return;
+    if (nom === 'rejouer') rejouer();
+    else if (nom === 'plus-tot') reglerDecalage((+reglages.decalage || 0) - 0.1);
+    else if (nom === 'plus-tard') reglerDecalage((+reglages.decalage || 0) + 0.1);
+  }
+
+  // ---------- Glisser-déposer un fichier sur la vidéo ----------
+  const aDesFichiers = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+  function surLaVideo(e) {
+    if (!C.video) return false;
+    const r = C.video.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  }
+  let minuterieDepot = 0;
+  document.addEventListener('dragover', (e) => {
+    if (!aDesFichiers(e) || !surVideo() || !surLaVideo(e)) { if (C.affichage) C.affichage.zoneDepot(false); return; }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const a = assurerAffichage();
+    if (a) { a.zoneDepot(true); if (C.mode === 'arret') { a.positionner(); } }
+    clearTimeout(minuterieDepot);
+    minuterieDepot = setTimeout(() => { if (C.affichage) C.affichage.zoneDepot(false); }, 400);
+  }, true);
+  document.addEventListener('drop', async (e) => {
+    if (!aDesFichiers(e) || !C.video || !surLaVideo(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (C.affichage) C.affichage.zoneDepot(false);
+    const fichier = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!fichier) return;
+    if (!/\.(srt|vtt)$/i.test(fichier.name)) { assurerAffichage(); etat('erreur', 'Format non pris en charge : choisis un fichier .srt ou .vtt.'); return; }
+    chargerFichier(fichier.name, await fichier.text());
+  }, true);
+
+  // ---------- Vidéos qui apparaissent, démarrent, changent ----------
+  // S'allumer tout seul : jamais après que la personne l'a éteint dans cette page ; un arrêt interne
+  // (vidéo retirée puis remise par le lecteur, comme YouTube entre deux vidéos) ne compte pas.
+  // (Sans écoute gratuite, comme dans Firefox, il faut une clé Groq ou un fichier pour avoir quelque chose à montrer.)
+  function peutDemarrerSeul(v) {
+    return C.mode === 'arret' && !C.eteint && v && v === C.video && !v.paused && demarrageAuto(v) && (ecouteGratuitePossible || cleGroq || !!C.fichier);
+  }
+  document.addEventListener('playing', (e) => {
+    if (!(e.target instanceof HTMLVideoElement)) return;
+    const v = surVideo();
+    if (v === e.target && peutDemarrerSeul(v)) demarrer();
+    if (C.live && C.live.video === e.target) C.live.reprendre();
+    if (C.secours && C.secours.video === e.target) C.secours.reprendre();
+    rapporter();
+  }, true);
+  // Un aperçu muet dont on remet le son : c'est le moment de s'allumer
+  document.addEventListener('volumechange', (e) => { if (e.target === C.video && peutDemarrerSeul(C.video)) demarrer(); }, true);
+  // La souris bouge sur la vidéo : ses commandes apparaissent, le texte monte au-dessus
+  document.addEventListener('mousemove', (e) => {
+    if (!C.video || C.mode === 'arret') return;
+    const r = C.video.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) C.souris = Date.now();
+  }, { capture: true, passive: true });
+  // Autre vidéo sur le même lecteur (YouTube change de vidéo sans recharger la page) : on réécoute la langue
+  setInterval(() => {
+    if (document.title === C.titre) return;
+    C.titre = document.title;
+    oublierLangueEntendue();
+    if (C.live && C.mode === 'gratuit' && reglages.langueFilm === 'auto' && langueDuFilm() !== C.live.de) lancerEcouteGratuite();
+  }, 2000);
+  document.addEventListener('pause', (e) => { if (e.target === C.video) rapporter(); }, true);
+  document.addEventListener('encrypted', (e) => {
+    if (e.target === C.video && (C.mode === 'gratuit' || C.mode === 'precis')) {
+      arreterLive(); arreterPre(); C.mode = 'arret';
+      etat('alerte', 'Vidéo protégée : l’IA ne peut pas l’écouter. Utilise les sous-titres du site, ou un fichier.');
+    }
+  }, true);
+  let observationPrevue = false;
+  new MutationObserver(() => {
+    if (observationPrevue) return;
+    observationPrevue = true;
+    setTimeout(() => { observationPrevue = false; if (C.video || document.getElementsByTagName('video').length) surVideo(); }, 900);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
+  // ---------- Messages du panneau (et des tests) ----------
+  try {
+    chrome.runtime.onMessage.addListener((msg, expediteur, repondre) => {
+      if (!msg || typeof msg.type !== 'string' || msg.cible) return;
+      switch (msg.type) {
+        case 'etat?':
+          if (!surVideo(true)) return;
+          rapporter(true);
+          repondre(etatPublic());
+          return;
+        case 'appliquer':
+          if (!surVideo(true)) return;
+          appliquer(msg.reglages || {}, !!msg.relancer).then(() => repondre(etatPublic()));
+          return true;
+        case 'fichier':
+          if (!surVideo(true)) return;
+          chargerFichier(msg.nom, msg.texte);
+          repondre(etatPublic());
+          return;
+        case 'decalage':   // { pas } : plus tôt / plus tard depuis le décalage actuel ; { valeur } : décalage exact
+          if (!C.video) return;
+          reglerDecalage(typeof msg.pas === 'number' ? (+reglages.decalage || 0) + msg.pas : +msg.valeur || 0);
+          repondre(etatPublic());
+          return;
+        case 'commande':   // raccourci clavier (transmis par le service de fond)
+          if (!C.video) return;
+          commande(msg.nom).then(() => repondre(etatPublic()));
+          return true;
+        case 'arreter':
+          if (!C.video) return;
+          reglages.actif = false;
+          C.eteint = true;
+          arreter();
+          repondre(etatPublic());
+          return;
+        case 'debogage':
+          if (!C.video) return;
+          repondre({
+            mode: C.mode, temps: C.video.currentTime, texte: C.dernierTexte, natif: !!(C.affichage && C.affichage.natif),
+            repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null })),
+            pre: C.pre ? C.pre.debogage() : null, secours: !!C.secours, message: C.message, ton: C.ton,
+            langueFilm: langueDuFilm(), reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
+            zoneBas: C.affichage ? C.affichage.zone.style.paddingBottom : null, styleBoite: C.affichage ? C.affichage.boite.className : null,
+            ponctuation: C.live ? { ...C.live.ponctuation } : null,
+            recalage: C.recalage ? C.recalage.debogage() : null, decalage: +reglages.decalage || 0, echelle: C.fichier ? (C.fichier.echelle || 1) : 1,
+          });
+          return;
+        default:
+      }
+    });
+  } catch (e) { /* extension rechargée */ }
+
+  chargerReglages().then(() => {
+    // Mode précis prévu sur ce site : demander tout de suite au script de la page de garder le son en mémoire
+    if ((reglages.moteur === 'precis' || !ecouteGratuitePossible) && cleGroq && reglages.actif !== false && (reglages.actif === true || autoGlobal)) garder();
+    C.titre = document.title;
+    surVideo();
+    if (peutDemarrerSeul(C.video)) demarrer();
+  });
+})();

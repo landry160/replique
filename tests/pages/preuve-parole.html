@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Preuve : la reconnaissance vocale de Chrome écoute une vidéo</title>
+<body style="font-family: system-ui; background: #10131c; color: #eef; padding: 20px">
+<p>Page de preuve, sans extension : le son de la vidéo est branché sur la reconnaissance vocale de Chrome.</p>
+<video id="v" src="/medias/film.mp4" controls playsinline style="width: 640px; max-width: 100%"></video>
+<p><button id="go">Écouter la vidéo</button></p>
+<pre id="journal"></pre>
+<script>
+  const preuve = window.__preuve = { evenements: [], finals: [], interims: 0, erreur: null, fin: false, piste: null, disponibleLocal: null, traduction: null };
+  const journal = (m) => { preuve.evenements.push(m); document.getElementById('journal').textContent += m + '\n'; };
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  (async () => {
+    try { preuve.disponibleLocal = SR && SR.available ? await SR.available({ langs: ['en-US'], processLocally: true }) : 'API absente'; } catch (e) { preuve.disponibleLocal = 'erreur : ' + e.message; }
+    try { preuve.traduction = typeof Translator !== 'undefined' ? await Translator.availability({ sourceLanguage: 'en', targetLanguage: 'fr' }) : 'API absente'; } catch (e) { preuve.traduction = 'erreur : ' + e.message; }
+  })();
+  document.getElementById('go').addEventListener('click', async () => {
+    const v = document.getElementById('v');
+    const params = new URLSearchParams(location.search);
+    v.muted = params.get('muet') === '1';
+    try { await v.play(); } catch (e) { journal('lecture : ' + e.message); }
+    let flux;
+    try { flux = v.captureStream(); } catch (e) { preuve.erreur = 'captureStream : ' + e.name + ' ' + e.message; journal(preuve.erreur); return; }
+    let piste = flux.getAudioTracks()[0];
+    if (!piste) piste = await new Promise(ok => { flux.addEventListener('addtrack', e => { if (e.track.kind === 'audio') ok(e.track); }); setTimeout(() => ok(null), 4000); });
+    if (!piste) { preuve.erreur = 'aucune piste audio'; journal(preuve.erreur); return; }
+    preuve.piste = piste.kind + ' ' + piste.readyState;
+    if (!SR) { preuve.erreur = 'SpeechRecognition absente'; journal(preuve.erreur); return; }
+    const rec = new SR();
+    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    if (params.get('local') === '1') rec.processLocally = true;
+    rec.onstart = () => journal('début');
+    rec.onaudiostart = () => journal('son reçu');
+    rec.onspeechstart = () => journal('parole détectée');
+    rec.onresult = e => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) { preuve.finals.push({ texte: r[0].transcript, t: +v.currentTime.toFixed(2) }); journal('FINAL à ' + v.currentTime.toFixed(2) + ' s : ' + r[0].transcript); }
+        else preuve.interims++;
+      }
+    };
+    rec.onerror = e => { preuve.erreur = e.error + (e.message ? ' : ' + e.message : ''); journal('erreur : ' + preuve.erreur); };
+    rec.onend = () => { preuve.fin = true; journal('fin'); };
+    try { rec.start(piste); journal('start(piste) accepté'); } catch (e) { preuve.erreur = 'start : ' + e.name + ' ' + e.message; journal(preuve.erreur); }
+  });
+</script>
+</body>
+</html>

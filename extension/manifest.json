@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Réplique",
+  "short_name": "Réplique",
+  "version": "0.5.0",
+  "description": "Des sous-titres français ou anglais, calés sur la voix, sur n'importe quelle vidéo : depuis un fichier .srt ou .vtt, ou par l'IA qui écoute le film.",
+  "minimum_chrome_version": "135",
+  "icons": {
+    "16": "icones/icone-16.png",
+    "32": "icones/icone-32.png",
+    "48": "icones/icone-48.png",
+    "128": "icones/icone-128.png"
+  },
+  "action": {
+    "default_title": "Réplique : sous-titres",
+    "default_popup": "panneau.html",
+    "default_icon": { "16": "icones/icone-16.png", "32": "icones/icone-32.png" }
+  },
+  "background": { "service_worker": "fond.js" },
+  "permissions": ["storage", "offscreen", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [
+    { "resources": ["polices/inter-latin.woff2"], "matches": ["<all_urls>"], "use_dynamic_url": true }
+  ],
+  "commands": {
+    "basculer": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Allumer ou éteindre les sous-titres" },
+    "rejouer": { "suggested_key": { "default": "Alt+Shift+R" }, "description": "Revoir la dernière réplique" },
+    "plus-tot": { "suggested_key": { "default": "Alt+Shift+Left" }, "description": "Sous-titres plus tôt (0,1 s)" },
+    "plus-tard": { "suggested_key": { "default": "Alt+Shift+Right" }, "description": "Sous-titres plus tard (0,1 s)" }
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["crochet-page.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["lib/commun.js", "lib/srt.js", "lib/repliques.js", "lib/fmp4.js", "lib/webm.js", "lib/audio.js", "lib/recalage.js", "contenu.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    }
+  ]
+}

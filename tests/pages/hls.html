@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Lecteur de streaming (hls.js)</title>
+<style>
+  body { margin: 0; background: #0d1020; color: #eef; font-family: system-ui, sans-serif; }
+  .lecteur { position: relative; width: 640px; height: 360px; margin: 20px; background: #000; }
+  .lecteur video { width: 100%; height: 100%; display: block; }
+</style>
+<div class="lecteur" id="lecteur"><video id="v" playsinline muted></video></div>
+<script src="/vendor/hls.min.js"></script>
+<script>
+  const p = new URLSearchParams(location.search);
+  const v = document.getElementById('v');
+  window.__lecteur = { erreurs: [] };
+  if (window.Hls && Hls.isSupported()) {
+    const hls = new Hls({ maxBufferLength: 30 });
+    hls.on(Hls.Events.ERROR, (e, d) => window.__lecteur.erreurs.push(d.details));
+    hls.loadSource(p.get('flux') || '/medias/hls-opus/master.m3u8');
+    hls.attachMedia(v);
+    window.__lecteur.hls = hls;
+  } else {
+    window.__lecteur.erreurs.push('hls.js non pris en charge');
+  }
+</script>
+</html>

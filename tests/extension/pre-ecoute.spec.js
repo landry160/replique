@@ -1,0 +1,231 @@
+// Étape « à l'heure, comme Netflix » : la pré-écoute transcrit le son déjà chargé par le lecteur,
+// pour que chaque sous-titre soit prêt AVANT la réplique et commence avec la voix.
+// La fausse API de Groq repère les moments de parole dans l'extrait reçu et renvoie « Réplique entendue N ».
+import { test, expect, REPLIQUES, DUREE, FAUSSE_API, SERVEUR, ongletDe, envoyer, adressesDesCadres, reglerStockage, texteSousTitre, vueSousTitre, allerA, journalApi } from './fixture.js';
+
+const PRECIS = { actif: true, source: 'auto', moteur: 'precis', langueFilm: 'en', langueSous: 'en' };
+
+async function verifierPreEcoute(page, fond, onglet) {
+  await page.evaluate(() => document.querySelector('video').play());
+  // Attendre que 25 s de film soient couvertes
+  await expect.poll(async () => {
+    const d = await envoyer(fond, onglet, { type: 'debogage' });
+    return d && d.pre && d.pre.couverts.length ? Math.max(...d.pre.couverts.map((c) => c[1])) : 0;
+  }, { timeout: 40_000, intervals: [500] }).toBeGreaterThan(25);
+
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  expect(d.mode).toBe('precis');
+
+  // Chaque réplique a un sous-titre qui commence avec la voix (à 0,25 s près)
+  const ecarts = [];
+  for (const r of REPLIQUES.filter((x) => x.debut < 24)) {
+    const c = d.repliques.reduce((m, x) => (Math.abs(x.debut - r.debut) < Math.abs(m.debut - r.debut) ? x : m), { debut: Infinity });
+    ecarts.push(+(c.debut - r.debut).toFixed(2));
+  }
+  console.log('Écart sous-titre / voix (s) :', ecarts.join(' '));
+  for (const e of ecarts) expect(Math.abs(e)).toBeLessThanOrEqual(0.25);
+
+  // Et il était prêt avant que la voix arrive (pretA = moment de la vidéo où il a été ajouté)
+  const enRetard = d.repliques.filter((c) => c.debut > 5 && c.pretA > c.debut - 0.5);
+  console.log('Avance moyenne (s) :', (d.repliques.filter((c) => c.debut > 5).reduce((s, c) => s + (c.debut - c.pretA), 0) / Math.max(1, d.repliques.filter((c) => c.debut > 5).length)).toFixed(1));
+  expect(enRetard).toEqual([]);
+
+  // L'affichage suit l'horloge de la vidéo
+  await page.evaluate(() => document.querySelector('video').pause());
+  await allerA(page, 14.6);
+  await expect.poll(() => texteSousTitre(page)).toMatch(/Réplique entendue/);
+  await allerA(page, 12.6);   // silence entre deux répliques
+  await expect.poll(() => texteSousTitre(page)).toBe('');
+
+  // Tout le film chargé finit par être traité, y compris la pause de 18 s (témoin : un extrait muet a été écarté)
+  await page.evaluate(() => document.querySelector('video').play());
+  await expect.poll(async () => {
+    const x = await envoyer(fond, onglet, { type: 'debogage' });
+    return x.pre.couverts.length ? Math.max(...x.pre.couverts.map((c) => c[1])) : 0;
+  }, { timeout: 40_000, intervals: [500] }).toBeGreaterThan(DUREE - 1.5);
+  const fin = await envoyer(fond, onglet, { type: 'debogage' });
+  expect(fin.pre.journal.silences).toBeGreaterThanOrEqual(1);
+
+  // Ce que Groq a reçu : des extraits de 0,3 à 14 s, jamais de silence seul
+  const extraits = (await journalApi()).filter((j) => j.type === 'transcription');
+  console.log('Extraits envoyés :', extraits.map((j) => j.duree + ' s').join(', '));
+  expect(extraits.length).toBeGreaterThanOrEqual(2);
+  for (const j of extraits) {
+    expect(j.duree).toBeGreaterThan(0.3);
+    expect(j.duree).toBeLessThanOrEqual(14.2);
+    expect(j.zones).toBeGreaterThan(0);
+    expect(j.modele).toBe('whisper-large-v3-turbo');
+    expect(j.langue).toBe('en');
+  }
+}
+
+test('Pré-écoute, son à part (activée après le chargement) : prêts avant la voix et calés', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/hls.html?flux=/medias/hls-separe/master.m3u8');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  const etat = await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  expect(etat.mode).toBe('precis');
+  await verifierPreEcoute(page, fond, onglet);
+});
+
+test('Pré-écoute, image et son mélangés (site déjà activé) : démarre seule à la lecture', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API, sites: { '127.0.0.1': PRECIS } });
+  await page.goto('/pages/hls.html?flux=/medias/hls-opus/master.m3u8');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await verifierPreEcoute(page, fond, onglet);
+});
+
+test('Pré-écoute, son WebM coupé n’importe où (comme YouTube) : prêts avant la voix et calés', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/webm.html');
+  await page.waitForFunction(() => window.__lecteur.fini && document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/webm.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  const etat = await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  expect(etat.mode).toBe('precis');
+  await verifierPreEcoute(page, fond, onglet);
+});
+
+test('Pré-écoute avec traduction : anglais vers français', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/hls.html?flux=/medias/hls-separe/master.m3u8');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  // Langue du film en « auto » : Whisper la reconnaît seul (ici : anglais) ; confirmée par deux extraits, elle lui est
+  // ensuite imposée ; et on traduit vers le français
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { ...PRECIS, langueFilm: 'auto', langueSous: 'fr' } });
+  await page.evaluate(() => document.querySelector('video').play());
+  await expect.poll(async () => (await envoyer(fond, onglet, { type: 'debogage' })).repliques.length, { timeout: 30_000 }).toBeGreaterThan(3);
+  await expect.poll(async () => (await journalApi()).some((j) => j.type === 'transcription' && j.langue === 'en'), { timeout: 30_000 }).toBe(true);
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  for (const c of d.repliques) { expect(c.texte.startsWith('[fr]Réplique entendue')).toBe(true); expect(c.orig).toMatch(/^Réplique entendue/); }
+  expect(d.langueFilm).toBe('en');
+  const transcriptions = (await journalApi()).filter((j) => j.type === 'transcription');
+  expect(transcriptions[0].langue).toBeNull();   // d'abord, Whisper reconnaît seul
+  for (const j of transcriptions) expect([null, 'en']).toContain(j.langue);
+  const trad = (await journalApi()).filter((j) => j.type === 'traduction');
+  expect(trad.length).toBeGreaterThan(0);
+  expect(trad[0]).toMatchObject({ cible: 'fr', modele: 'llama-3.3-70b-versatile' });
+  await page.evaluate(() => document.querySelector('video').pause());
+  await allerA(page, 5.6);
+  await expect.poll(() => texteSousTitre(page)).toMatch(/^\[fr\]Réplique entendue/);
+  // Traduite, la réplique n'a plus les mots de la voix (même s'ils sont aussi nombreux) : pas de mot allumé.
+  // (Le test suivant montre l'inverse, sans traduction.)
+  expect((await vueSousTitre(page)).classes).toEqual(['boite', 'signature']);
+});
+
+// Vu le 24 nov. sur un film en français : « Traduction indisponible » alors que rien n'était à traduire. Un extrait
+// (musique, bruit) que Whisper croit entendre dans une autre langue ne doit rien faire traduire.
+test('Pré-écoute : un extrait « entendu » dans une autre langue (musique) ne fait rien traduire ; la langue confirmée est imposée', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: SERVEUR + '/groq-nn/openai/v1' });
+  await page.goto('/pages/hls.html?flux=/medias/hls-separe/master.m3u8');   // titre de la page en français
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { ...PRECIS, langueFilm: 'auto', langueSous: 'fr' } });
+  await page.evaluate(() => document.querySelector('video').play());
+  await expect.poll(async () => (await journalApi()).some((j) => j.type === 'transcription' && j.langue === 'fr'), { timeout: 30_000 }).toBe(true);
+  const journal = await journalApi();
+  const transcriptions = journal.filter((j) => j.type === 'transcription');
+  expect(transcriptions[0].entendue).toBe('nynorsk');                       // témoin : le premier extrait est bien mal entendu…
+  expect(journal.filter((j) => j.type === 'traduction')).toEqual([]);         // …et rien n'est envoyé à traduire
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  expect(d.repliques.length).toBeGreaterThan(0);
+  for (const c of d.repliques) { expect(c.orig).toBeNull(); expect(c.texte).toMatch(/^Réplique entendue/); }
+  expect(d.langueFilm).toBe('fr');
+  expect(d.message).not.toMatch(/Traduction/);
+});
+
+// Le vote : un seul extrait mal entendu (intro musicale « entendue » en anglais) ne fait pas basculer tout un film
+// français en anglais ; la langue n'est retenue, puis imposée à Whisper, qu'une fois confirmée.
+test('Pré-écoute : une intro « entendue » en anglais ne fait pas passer tout le film français en anglais', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: SERVEUR + '/groq-en/openai/v1' });
+  await page.goto('/pages/hls.html?flux=/medias/hls-separe/master.m3u8');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { ...PRECIS, langueFilm: 'auto', langueSous: 'fr' } });
+  await page.evaluate(() => document.querySelector('video').play());
+  await expect.poll(async () => (await journalApi()).some((j) => j.type === 'transcription' && j.langue === 'fr'), { timeout: 40_000 }).toBe(true);
+  const transcriptions = (await journalApi()).filter((j) => j.type === 'transcription');
+  expect(transcriptions[0].entendue).toBe('english');   // témoin : le premier extrait est bien « entendu » en anglais
+  expect(transcriptions.filter((j) => j.langue === 'en')).toEqual([]);   // jamais imposé à tout le film
+  expect((await envoyer(fond, onglet, { type: 'debogage' })).langueFilm).toBe('fr');
+});
+
+// Style « Signature » : le mot prononcé s'allume en cuivre, les mots à venir attendent, estompés
+test('Pré-écoute : le mot prononcé s’allume, au rythme de la voix', async ({ page, fond }) => {
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/hls.html?flux=/medias/hls-separe/master.m3u8');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => document.querySelector('video').play());
+  let c = null;
+  await expect.poll(async () => {
+    const d = await envoyer(fond, onglet, { type: 'debogage' });
+    c = d.repliques.find((x) => x.debut > 9 && x.mots && x.mots.length === 3 && x.mots[1] - x.mots[0] < 0.9) || null;
+    return !!c;
+  }, { timeout: 30_000 }).toBe(true);
+  await page.evaluate(() => document.querySelector('video').pause());
+  const etats = async () => { const v = await vueSousTitre(page); return v.mots.map((m) => (m.courant ? 'C' : m.dit ? 'D' : '-')).join(''); };
+  await allerA(page, c.mots[0] + 0.06);
+  await expect.poll(etats).toBe('C--');
+  expect((await vueSousTitre(page)).classes).toEqual(['boite', 'signature', 'suivi']);
+  await allerA(page, c.mots[1] + 0.06);
+  await expect.poll(etats).toBe('DC-');
+  await allerA(page, c.mots[2] + 0.06);
+  await expect.poll(etats).toBe('DDC');
+  await allerA(page, c.mots[1] + 0.06);   // on recule : le mot d'avant se rallume
+  await expect.poll(etats).toBe('DC-');
+  // Recalé de +1 s (boutons du panneau) : la réplique et ses mots suivent ensemble
+  await envoyer(fond, onglet, { type: 'decalage', valeur: 1 });
+  await allerA(page, c.mots[0] + 1.06);
+  await expect.poll(etats).toBe('C--');
+});
+
+// Demande du 24 nov. (essai sur YouTube) : le son arrive par petits bouts ; il ne faut pas en faire des extraits d'une seconde
+test('Pré-écoute, son qui arrive en continu par petits bouts : des extraits de plusieurs secondes, pas des miettes', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/webm.html?morceau=4000&attente=70&depart=attendre');
+  await page.waitForFunction(() => !!window.__lecteur);
+  const onglet = await ongletDe(fond, '/pages/webm.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  const etat = await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  expect(etat.mode).toBe('precis');
+  await page.evaluate(() => window.__lecteur.partir());   // le lecteur charge maintenant, 4 Ko (≈ 0,9 s de son) à la fois
+  await page.waitForFunction(() => window.__lecteur.fini, null, { timeout: 30_000 });
+  expect(await page.evaluate(() => window.__lecteur.morceaux)).toBeGreaterThan(80);   // témoin : bien des petits bouts
+  await expect.poll(async () => {
+    const x = await envoyer(fond, onglet, { type: 'debogage' });
+    return x.pre.couverts.length ? Math.max(...x.pre.couverts.map((c) => c[1])) : 0;
+  }, { timeout: 40_000, intervals: [500] }).toBeGreaterThan(DUREE - 1.5);
+  const extraits = (await journalApi()).filter((j) => j.type === 'transcription').sort((a, b) => a.quand - b.quand);
+  console.log('Extraits envoyés :', extraits.map((j) => j.duree + ' s').join(', '));
+  expect(extraits.length).toBeGreaterThanOrEqual(3);
+  // Tous font au moins 4 s, sauf le dernier bout du film
+  for (const j of extraits.slice(0, -1)) expect(j.duree).toBeGreaterThanOrEqual(3.9);
+});
+
+test('Sans clé Groq, le mode précis explique quoi faire et l’écoute gratuite prend le relais', async ({ page, fond }) => {
+  await page.goto('/pages/hls.html?flux=/medias/hls-separe/master.m3u8');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  await page.evaluate(() => document.querySelector('video').play());
+  const etat = await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  expect(etat.mode).toBe('gratuit');
+  expect(etat.message).toMatch(/clé Groq/);
+});

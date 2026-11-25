@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Réplique</title>
+  <link rel="stylesheet" href="panneau.css">
+</head>
+<body>
+  <header class="tete">
+    <img src="icones/icone-32.png" alt="" width="24" height="24">
+    <h1><span>Réplique</span></h1>
+    <button type="button" id="interrupteur" class="switch" role="switch" aria-checked="false" aria-label="Sous-titres sur cette vidéo" disabled>
+      <span class="track"><span class="knob"></span></span>
+    </button>
+  </header>
+
+  <p id="ligne-video" class="ligne-video"><span class="pastille" aria-hidden="true"></span><span id="texte-video">Recherche de la vidéo…</span></p>
+
+  <section id="vide" class="vide" hidden>
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M7 15h4M13 15h4M7 11h10"/></svg>
+    <p><b id="vide-titre">Aucune vidéo trouvée sur cette page.</b></p>
+    <p id="vide-texte">Lance la vidéo, puis rouvre ce panneau.</p>
+  </section>
+
+  <main id="reglages" hidden>
+    <fieldset class="rangee">
+      <legend>Sous-titres en</legend>
+      <div class="seg">
+        <input type="radio" name="langueSous" id="sous-fr" value="fr"><label for="sous-fr">Français</label>
+        <input type="radio" name="langueSous" id="sous-en" value="en"><label for="sous-en" lang="en">English</label>
+      </div>
+    </fieldset>
+
+    <fieldset class="rangee">
+      <legend>Texte</legend>
+      <div class="seg">
+        <input type="radio" name="source" id="source-ia" value="ia"><label for="source-ia">L’IA écoute</label>
+        <input type="radio" name="source" id="source-fichier" value="fichier"><label for="source-fichier">Un fichier</label>
+      </div>
+    </fieldset>
+
+    <div id="bloc-ia" class="bloc">
+      <fieldset class="rangee">
+        <legend>Moteur</legend>
+        <div class="seg" id="choix-moteur">
+          <input type="radio" name="moteur" id="moteur-gratuit" value="gratuit"><label for="moteur-gratuit">Gratuit</label>
+          <input type="radio" name="moteur" id="moteur-precis" value="precis"><label for="moteur-precis">Précis</label>
+        </div>
+        <p id="note-moteur" class="note"></p>
+      </fieldset>
+      <p id="langue-film" class="note langue"></p>
+      <div id="bloc-cle" class="carte" hidden>
+        <label for="cle">Ta clé Groq (la même que dans Verbe)</label>
+        <div class="champ">
+          <input type="password" id="cle" placeholder="gsk_…" autocomplete="off" spellcheck="false">
+          <button type="button" id="enregistrer-cle" class="btn-1">Enregistrer</button>
+        </div>
+        <p class="note"><a href="https://console.groq.com/keys" target="_blank" rel="noopener">Obtenir une clé gratuite</a> · deux minutes.</p>
+        <p id="etat-cle" class="note" role="status"></p>
+      </div>
+    </div>
+
+    <div id="bloc-fichier" class="bloc" hidden>
+      <label class="fichier" for="choix-fichier">
+        <input type="file" id="choix-fichier" accept=".srt,.vtt">
+        <span>Choisir un fichier .srt ou .vtt</span>
+      </label>
+      <p id="nom-fichier" class="note">Ou dépose-le directement sur la vidéo.</p>
+    </div>
+
+    <div id="bloc-traduction" class="carte" hidden>
+      <p class="note">La traduction intégrée de Chrome se télécharge une seule fois, puis marche sans Internet.</p>
+      <button type="button" id="preparer-traduction" class="btn-2">Préparer la traduction</button>
+      <p id="etat-traduction" class="note" role="status"></p>
+    </div>
+
+    <p id="statut" class="statut" role="status" aria-live="polite" hidden></p>
+
+    <details class="fins" id="fins">
+      <summary>Réglages fins</summary>
+      <fieldset class="rangee">
+        <legend>Le film parle</legend>
+        <div class="seg">
+          <input type="radio" name="langueFilm" id="film-auto" value="auto"><label for="film-auto">Auto</label>
+          <input type="radio" name="langueFilm" id="film-fr" value="fr"><label for="film-fr">Français</label>
+          <input type="radio" name="langueFilm" id="film-en" value="en"><label for="film-en">Anglais</label>
+        </div>
+      </fieldset>
+      <div class="rangee">
+        <span class="etiquette" id="lbl-decalage">Décalage</span>
+        <div class="nudge" role="group" aria-labelledby="lbl-decalage">
+          <button type="button" data-pas="-1" aria-label="Reculer d’une seconde">−1 s</button>
+          <button type="button" data-pas="-0.1" aria-label="Reculer d’un dixième de seconde">−0,1</button>
+          <output id="decalage">0,0 s</output>
+          <button type="button" data-pas="0.1" aria-label="Avancer d’un dixième de seconde">+0,1</button>
+          <button type="button" data-pas="1" aria-label="Avancer d’une seconde">+1 s</button>
+        </div>
+      </div>
+      <fieldset class="rangee">
+        <legend>Taille du texte</legend>
+        <div class="seg">
+          <input type="radio" name="taille" id="taille-p" value="0.85"><label for="taille-p">Petit</label>
+          <input type="radio" name="taille" id="taille-n" value="1"><label for="taille-n">Normal</label>
+          <input type="radio" name="taille" id="taille-g" value="1.25"><label for="taille-g">Grand</label>
+        </div>
+      </fieldset>
+      <fieldset class="rangee">
+        <legend>Style</legend>
+        <div class="seg">
+          <input type="radio" name="style" id="style-signature" value="signature"><label for="style-signature">Signature</label>
+          <input type="radio" name="style" id="style-boite" value="boite"><label for="style-boite">Sur fond</label>
+          <input type="radio" name="style" id="style-contour" value="contour"><label for="style-contour">Contour</label>
+        </div>
+      </fieldset>
+      <div class="ligne-auto">
+        <span id="lbl-auto">S’active tout seul sur chaque vidéo</span>
+        <button type="button" id="auto" class="switch petit" role="switch" aria-checked="true" aria-labelledby="lbl-auto"><span class="track"><span class="knob"></span></span></button>
+      </div>
+      <div id="raccourcis" class="raccourcis" hidden>
+        <span class="etiquette">Raccourcis clavier</span>
+        <ul id="liste-raccourcis"></ul>
+        <button type="button" id="changer-raccourcis" class="lien">Changer les raccourcis</button>
+      </div>
+      <button type="button" id="changer-cle" class="lien">Changer la clé Groq</button>
+    </details>
+  </main>
+
+  <footer class="pied">Réplique 0.5.0 · aucune vidéo ni aucun texte n’est gardé</footer>
+  <script src="panneau.js"></script>
+</body>
+</html>

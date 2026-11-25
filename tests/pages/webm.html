@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Lecteur de test façon YouTube (son WebM par morceaux)</title>
+<style>
+  body { margin: 0; background: #0d1020; color: #eef; font-family: system-ui, sans-serif; }
+  .lecteur { position: relative; width: 640px; height: 360px; margin: 20px; background: #000; }
+  .lecteur video { width: 100%; height: 100%; display: block; }
+</style>
+<div class="lecteur"><video id="v" playsinline muted></video></div>
+<script>
+  // Comme YouTube : un tampon de son WebM/Opus à part, nourri de morceaux coupés n'importe où (pas aux frontières)
+  const p = new URLSearchParams(location.search);
+  const v = document.getElementById('v');
+  const ms = new MediaSource();
+  v.src = URL.createObjectURL(ms);
+  // ?attente=ms : une pause entre deux morceaux (le son arrive en continu, comme sur YouTube) ;
+  // ?depart=attendre : rien n'est chargé avant window.__lecteur.partir() (l'extension est déjà à l'écoute)
+  let partir;
+  const depart = p.get('depart') === 'attendre' ? new Promise((ok) => { partir = ok; }) : Promise.resolve();
+  window.__lecteur = { morceaux: 0, fini: false, erreurs: [], partir: () => partir && partir() };
+  ms.addEventListener('sourceopen', async () => {
+    try {
+      const sb = ms.addSourceBuffer('audio/webm; codecs="opus"');
+      const tout = new Uint8Array(await (await fetch('/medias/son.webm')).arrayBuffer());
+      const taille = +(p.get('morceau') || 37000), attente = +(p.get('attente') || 0);
+      await depart;
+      for (let i = 0; i < tout.length; i += taille) {
+        sb.appendBuffer(tout.subarray(i, i + taille));
+        await new Promise((ok) => sb.addEventListener('updateend', ok, { once: true }));
+        window.__lecteur.morceaux++;
+        if (attente) await new Promise((ok) => setTimeout(ok, attente));
+      }
+      ms.endOfStream();
+      window.__lecteur.fini = true;
+    } catch (e) { window.__lecteur.erreurs.push(String(e)); }
+  });
+</script>
+</html>

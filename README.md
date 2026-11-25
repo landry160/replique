@@ -1,0 +1,173 @@
+# Réplique — prototype 0.5
+
+Une extension pour **Chrome, Edge et Firefox** qui met des sous-titres **français ou anglais**, calés sur la voix, sur n'importe quelle vidéo regardée dans le navigateur. La vision du produit est dans [VISION.md](VISION.md) : la relire avant tout changement. L'étude de faisabilité (comment font Netflix et Disney+, ce qui est possible ou non) est dans [docs/etude-faisabilite.html](docs/etude-faisabilite.html).
+
+## Ce que fait le prototype
+
+**Rien à faire** : dès qu'une vidéo joue avec le son, l'extension s'allume toute seule et reconnaît la langue du film (anglais ou français). On choisit seulement la langue des sous-titres. Elle ne s'allume pas sur les aperçus muets, et plus jamais sur un site où on l'a éteinte.
+
+| Source du texte | Comment | À l'heure ? |
+|---|---|---|
+| **Un fichier** `.srt` ou `.vtt` | choisi dans le panneau, ou glissé directement sur la vidéo ; **mal calé, il se recale tout seul sur la voix** | oui, à la milliseconde ; recalé au centième, ou à la main au dixième de seconde |
+| **L'IA écoute, gratuit** | la reconnaissance vocale de Chrome écoute le son de la vidéo (même en sourdine) ; traduction intégrée de Chrome ; **ponctuation** : majuscule et « ? » aux questions tout de suite, puis la vraie ponctuation de Llama (Groq) si une clé est enregistrée | le texte arrive juste après la voix, et défile ligne par ligne |
+| **L'IA écoute, précis** | la **pré-écoute** lit le son que le lecteur a déjà chargé (MP4 fragmenté **ou WebM, celui de YouTube**), Whisper (Groq) l'écrit avec la ponctuation, Llama (Groq) le traduit | **oui** : le texte est prêt 20 à 35 s avant la réplique |
+
+En mode précis, tant que rien n'est prêt (démarrage, saut dans la vidéo), l'écoute gratuite prend le relais sans rien dire. La langue du film n'est imposée à Whisper qu'une fois confirmée par plusieurs extraits : une intro musicale « entendue » dans une autre langue ne fait plus rien traduire.
+
+### Le recalage automatique d'un fichier
+
+Un `.srt` décalé (ou fait pour 25 images/s sur un film à 23,976) se cale tout seul : l'extension repère les moments où quelqu'un parle et y superpose les répliques du fichier (la méthode d'outils comme ffsubsync). Sans IA, sans Internet, dans toutes les langues, même un fichier traduit. Le son vient de la pré-écoute quand le lecteur en a une (calé avant la première réplique), sinon de la lecture (calé après une vingtaine de secondes). Il ne déplace rien s'il n'est pas sûr de lui, et dès que la personne recale à la main, il lui laisse la main. La pastille dit « Calé sur la voix : −2,4 s ».
+
+### Les raccourcis clavier
+
+| Touches | Action |
+|---|---|
+| **Alt+Maj+S** | allumer ou éteindre (retenu pour le site, comme l'interrupteur) |
+| **Alt+Maj+R** | revoir la dernière réplique (retour juste avant son début) |
+| **Alt+Maj+←** / **→** | sous-titres plus tôt / plus tard, d'un dixième de seconde |
+
+Ils se changent sur la page `chrome://extensions/shortcuts` (lien dans les réglages fins du panneau).
+
+### Le style « Signature » (par défaut)
+
+Une identité à soi, aux couleurs cuivre de Verbe, plutôt qu'une copie de Netflix ou de YouTube :
+- les deux lignes réunies sur **une seule plaque de verre brun**, au liseré cuivré, en police **Inter** (livrée avec l'extension) ;
+- en pré-écoute, **le mot prononcé s'allume en cuivre** et les mots à venir attendent, estompés : on suit la voix d'un coup d'œil (sauf quand le texte est traduit : ses mots ne sont plus ceux de la voix) ;
+- en écoute directe, seuls les **mots nouveaux** apparaissent en fondu ; la ponctuation ajoutée après coup ne fait rien clignoter.
+
+Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne, collées comme sur YouTube) et **Contour** (le blanc contouré classique). Dans tous les cas : deux lignes de 42 caractères au plus (règle de Netflix), taille qui suit la vidéo, texte qui monte au-dessus des commandes du lecteur quand elles sont visibles (pause, souris sur la vidéo). Une petite pastille en haut à gauche de la vidéo dit ce qui se passe. Le panneau a la même identité cuivre que Verbe, en clair comme en sombre.
+
+## Les paquets à télécharger (sans boutique)
+
+`npm run paquet` fabrique, à partir du même code, deux paquets avec chacun son `LISEZ-MOI.txt` en français :
+
+| Paquet | Pour | Installer |
+|---|---|---|
+| `dist/replique-0.5.0-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
+| `dist/replique-0.5.0-firefox.xpi` | Firefox 128 et plus | Firefox Developer Edition : `xpinstall.signatures.required` à `false` dans `about:config`, puis glisser le fichier dans Firefox ; Firefox ordinaire : une fois signé par Mozilla (signature gratuite « non listée », sans apparaître sur la boutique) |
+
+C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
+
+### Dans Firefox
+
+Même code, même allure, mêmes raccourcis. Deux différences, dites dans le panneau :
+- **pas d'écoute gratuite** : Firefox n'a pas encore de reconnaissance vocale pour les pages (Mozilla en prépare une, sur l'ordinateur). L'IA y écoute avec la clé Groq gratuite (pré-écoute) ; un fichier `.srt` marche sans clé, recalage compris ;
+- pas de traduction intégrée (celle de Chrome) : la traduction passe par Groq.
+
+L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aurait rien à montrer).
+
+## Installer dans Chrome (2 minutes)
+
+1. Ouvre `chrome://extensions` et active **Mode développeur** (en haut à droite).
+2. Clique **Charger l'extension non empaquetée** et choisis le dossier `extension` de ce projet (ou le dossier dézippé du paquet).
+3. Épingle l'icône : pièce de casse-tête dans la barre de Chrome, puis épingle **Réplique**.
+4. Pour le **mode précis** et la **vraie ponctuation** en écoute directe, colle ta clé Groq dans le panneau (la même que dans Verbe).
+5. Pour la **traduction gratuite**, clique une fois **Préparer la traduction** dans le panneau (Chrome télécharge son traducteur, ensuite il marche sans Internet).
+
+- **En navigation privée** : `chrome://extensions` → **Détails** de l'extension → **Autoriser en mode navigation privée**.
+- **Vidéo déjà ouverte avant l'installation** (ou une mise à jour) : le panneau branche l'extension tout seul. Pour le mode précis, recharge plutôt la page : la pré-écoute ne voit que le son chargé après son arrivée.
+- **Après une mise à jour du code** : bouton ↻ de l'extension dans `chrome://extensions`, puis recharger la page de la vidéo (F5).
+- **Sur YouTube**, coupe ses propres sous-titres (bouton CC) : sinon deux textes s'affichent l'un sur l'autre.
+
+## Essayer sur un vrai site
+
+1. Ouvre une vidéo (pas Netflix, Disney+ ni Prime Video : leur son est protégé) et lance-la avec le son.
+2. Les sous-titres arrivent tout seuls. La pastille sur la vidéo dit « L'IA écoute… » (gratuit) ou « Pré-écoute : 28 s de sous-titres prêtes d'avance » (précis).
+3. Le panneau (icône) sert à choisir la langue des sous-titres, le moteur, ou à éteindre pour ce site. Le reste est dans **Réglages fins** : langue du film (Auto), décalage, taille, style, « S'active tout seul ».
+4. Pour un fichier : glisse un `.srt` sur la vidéo.
+
+À vérifier pendant l'essai, parce que les tests automatiques ne le couvrent pas (voir plus bas) :
+- le recalage automatique sur un vrai film (musique, bruitages) avec un `.srt` décalé ;
+- les raccourcis clavier dans le vrai Chrome (Alt+Maj+R sur une vidéo en cours) ;
+- le style Signature et le mot allumé sur de vraies vidéos (lisibilité sur une image claire, rythme) ;
+- la vraie ponctuation de Llama en écoute directe, avec ta vraie clé Groq ;
+- l'écoute gratuite dans l'extension, sur une vraie vidéo.
+
+## Ce qui est prouvé
+
+**Dans le vrai Google Chrome** (`npm run preuves`, demande Chrome et Internet) :
+- la reconnaissance vocale gratuite de Chrome accepte le son d'une vidéo, sans demander le micro, et **même quand la vidéo est en sourdine** ;
+- le son **AAC** chargé en avance par un lecteur de streaming (hls.js) se décode **avant la lecture**, à 0,03 s près de l'heure réelle de chaque réplique.
+
+**Sur le vrai YouTube** (diagnostic du 24 novembre, Chromium de Playwright) : la pré-écoute lit le son WebM/Opus de YouTube et prépare les sous-titres 20 à 60 s avant la voix.
+
+**Dans le vrai Firefox Developer Edition 151** (`npm run test:firefox`, 6 tests) : le paquet `.xpi` s'installe ; un fichier `.srt` s'affiche au bon moment, style Signature et police Inter ; un fichier en retard se recale tout seul, avant la première réplique (pré-écoute) et pendant la lecture (vidéo simple) ; avec une clé Groq, la pré-écoute prépare les sous-titres avant la voix ; sans clé ni fichier, rien ne s'allume pour rien et le panneau propose la clé ; lecteur intégré d'un autre site : bon site retenu, raccourci transmis jusqu'au cadre.
+
+**L'extension elle-même** (`npm test`, 55 tests, Chromium de Playwright avec une fausse API de Groq) :
+- s'allume toute seule sur une vidéo qui joue avec le son ; pas sur un aperçu muet (sauf s'il retrouve le son) ; jamais sur un site éteint par la personne, ni quand le réglage général est coupé ; langue du film reconnue d'après le titre ;
+- fichier `.srt` au bon moment (à la milliseconde), décalage, texte posé en bas de la vidéo et qui monte au-dessus des commandes ;
+- style Signature par défaut : une seule plaque pour les deux lignes, liseré cuivré, police Inter bien chargée par la page ; « Sur fond » aux lignes collées ; « Contour » ;
+- plein écran du lecteur et plein écran de la vidéo (piste de sous-titres du navigateur) ;
+- lecteur dans un cadre d'un autre site ; réglages rangés sous le site visité ;
+- panneau : trouve la vidéo, charge un fichier, garde les choix du site, montre la vraie source, éteint tout ; un état de la page qui arrive pendant l'enregistrement n'efface plus le choix « allumé » (course reproduite exprès : l'ancien panneau échoue, le nouveau passe) ;
+- fichier glissé sur la vidéo ;
+- **recalage automatique** : fichier en retard de 2,4 s recalé à 0,05 s près avant même la première réplique (son déjà chargé par le lecteur) ; fichier fait pour 25 images/s sur un film à 23,976 : vitesse et décalage retrouvés ; vidéo simple : recalé pendant la lecture ; recalé ensuite à la main, il ne bouge plus ; fichier sans rapport avec le film : rien n'est déplacé ; panneau ouvert pendant le calage : le décalage trouvé y apparaît, « +0,1 » part de lui ;
+- calcul du recalage sur la vraie voix du film : 6 décalages et vitesses retrouvés au centième (mesuré aussi : 0 faux recalage sur 80 fichiers placés au hasard) ;
+- raccourcis : revoir la réplique (au début de la réplique en cours, ou de la précédente si elle vient de commencer), plus tôt / plus tard, allumer / éteindre retenu pour le site, jusque dans un lecteur intégré d'un autre site ; le panneau les liste avec leurs touches ;
+- interrupteurs du panneau : pastille centrée dans son rail, à 3 px du bord, éteint comme allumé ;
+- langue du film : un extrait « entendu » dans une autre langue (musique) ne fait rien traduire ; une intro « entendue » en anglais ne fait pas passer un film français en anglais ; la langue confirmée est ensuite imposée à Whisper ;
+- paquet à télécharger : le ZIP se dézippe avec l'outil de Windows, fichiers intacts, et l'extension dézippée s'installe et affiche des sous-titres ;
+- vidéo ouverte avant l'installation ou la mise à jour de l'extension : le panneau la branche lui-même ; page interdite aux extensions (pages de Chrome) : message clair ;
+- page aux règles d'écriture strictes, comme YouTube : le texte s'affiche ;
+- pré-écoute (son à part, son mélangé à l'image, **son WebM coupé n'importe où comme sur YouTube**) : chaque sous-titre commence **à 0,01 s de la voix** et il est prêt **avant** ; jamais de silence envoyé à Whisper ; extraits de 14 s au plus ; **son qui arrive en continu par petits bouts** (comme sur YouTube) : des extraits de 4 s et plus, jamais des miettes d'une seconde ;
+- pré-écoute : le mot prononcé s'allume au bon moment, en avançant, en reculant et avec un décalage ; jamais sur un texte traduit ;
+- traduction anglais → français en mode précis, Whisper reconnaissant seul la langue ;
+- écoute directe (avec une fausse reconnaissance vocale qui dicte des phrases connues) : majuscule, « ? » aux questions, « . » ailleurs ; avec une clé, la ponctuation de Llama remplace la version rapide à la même place, sans changer un mot, avec l'espace fine du français (« soir ? ») ; une réponse qui change des mots (« neuf heures » → « 21 h ») est refusée ; seuls les mots nouveaux apparaissent en fondu ;
+- sans clé Groq : message clair et écoute gratuite à la place ;
+- unités : `.srt`/`.vtt`, deux lignes de 42 caractères, défilement ligne par ligne, ponctuation et questions en français et en anglais (« whatever » n'est pas une question), typographie française, heure de chaque mot d'après Whisper, langue devinée d'un titre, phrases inventées par Whisper écartées (« Sous-titres réalisés para la communauté d'Amara.org »), MP4 fragmenté AAC et Opus, WebM par morceaux de 13 octets, son à 16 kHz.
+
+**Les tests attrapent vraiment les erreurs** : des défauts posés exprès dans le code (millièmes ignorés, décalage à l'envers, texte hors du plein écran, silence envoyé à Whisper, traduction sautée, WebM mal recollé, aperçu muet allumé, une plaque par ligne en Signature, mot allumé en retard, ponctuation de Groq ignorée, « ? » détaché de son mot, extraits en miettes, recalage sans affinage, vitesse ignorée, main de la personne écrasée, raccourci à l'envers, pastille décalée, ZIP corrompu…) font échouer le bon test.
+
+**Pas couvert par les tests automatiques** : la vraie reconnaissance gratuite *dans l'extension* (le Chromium de Playwright n'a pas le service vocal de Google, et Chrome n'accepte plus le chargement d'extension en ligne de commande), la traduction intégrée de Chrome (modèle à télécharger), la vraie API de Groq (aucune clé dans les tests), le français parlé (pas de voix française de synthèse sur le poste), et le remplacement de la ponctuation après plus de 240 mots d'affilée sans pause.
+
+## Commandes
+
+```bash
+npm install          # Playwright 1.56.1 et hls.js (tests seulement : l'extension n'a aucune dépendance)
+npm run medias       # fabrique les vidéos de test (voix de synthèse Windows + ffmpeg) dans tests/medias
+npm test             # 55 tests de l'extension (Chromium)
+npm run test:firefox # 6 tests dans le vrai Firefox Developer Edition (piloté par WebDriver BiDi)
+npm run preuves      # 3 preuves dans le vrai Google Chrome
+npm run paquet       # les deux paquets à télécharger : -chrome-edge.zip et -firefox.xpi (avec LISEZ-MOI.txt)
+npm run serveur      # serveur de test à la main : http://127.0.0.1:4791/pages/hls.html
+```
+
+Le serveur de test doit être fermé avant `npm test` (il démarre le sien).
+
+## Comment c'est fait
+
+```
+extension/
+  manifest.json      Chrome 135 au minimum
+  crochet-page.js    dans la page : garde une copie du son que le lecteur charge en avance (Media Source Extensions)
+  contenu.js         trouve la vidéo, s'allume tout seul, affiche le texte (styles, mot allumé, plein écran), écoute gratuite et sa ponctuation, pré-écoute, recalage d'un fichier, raccourcis
+  lib/               .srt/.vtt, répliques, heure des mots et défilement, typographie et ponctuation, MP4 fragmenté, WebM en continu, décodage WebCodecs et son à 16 kHz, recalage sur la voix (recalage.js)
+  fond.js            appels à Groq (Whisper 18 par minute au plus ; Llama pour traduire et ponctuer, 25 ponctuations par minute au plus), traduction intégrée, état des onglets, raccourcis clavier
+  traduction.*       document hors écran pour la traduction intégrée de Chrome
+  panneau.*          le panneau qui s'ouvre avec l'icône (identité cuivre de Verbe)
+  polices/           Inter (licence OFL), la police de Verbe
+tests/
+  extension/         tests de l'extension (Chromium) et tests unitaires
+  preuves/           preuves dans le vrai Chrome
+  pages/             pages de test (lecteur simple, lecteur dans un cadre, hls.js, lecteur façon YouTube)
+  serveur.mjs        pages, médias et fausse API de Groq
+outils/              fabrication des médias de test, des icônes et du paquet (paquet.mjs)
+```
+
+## Vie privée
+
+Rien n'est gardé, ni vidéo ni texte. Mais quand l'IA écoute, le son part ailleurs : vers les serveurs de Google en mode gratuit, vers Groq en mode précis ; avec une clé Groq, les phrases de l'écoute directe partent aussi chez Groq pour être ponctuées. Avec « S'active tout seul », c'est le cas pour **chaque vidéo qui joue avec le son**. On peut couper ce réglage dans **Réglages fins**, ou éteindre l'extension pour un site.
+
+## Limites connues
+
+- **Sites protégés** (Netflix, Disney+, Prime Video, Crave) : l'IA ne peut pas écouter leur son ; un fichier `.srt` marche.
+- **Pré-écoute** : lecteurs qui chargent du MP4 fragmenté ou du WebM (AAC, Opus, Vorbis), soit la plupart des sites. Sinon, l'écoute en direct prend le relais.
+- **Activée après le chargement**, sur un lecteur qui mélange image et son, la pré-écoute ne voit pas les 30 premières secondes déjà chargées : l'écoute gratuite les couvre. Les visites suivantes du site, elle les voit.
+- Les extraits envoyés à Whisper font de 4 à 14 s et sont coupés au moment le plus calme : sans aucun silence, un mot peut être coupé en deux.
+- **Écoute directe sans clé** : la ponctuation se limite à la majuscule, au « ? » des questions qui commencent par un mot de question (« est-ce que », « pourquoi », « what »…) et au point. Avec une clé Groq, Llama remet la vraie ponctuation environ une demi-seconde après la fin de la phrase.
+- Le mot allumé n'existe qu'en pré-écoute (Whisper donne l'heure de chaque mot) et sans traduction.
+- Testé dans Chromium (tests automatiques), Chrome (preuves) et Firefox Developer Edition 151 (tests automatiques). Edge, Brave, Opera : même paquet que Chrome, pas encore essayés. Pas de Safari. Panneau en français seulement pour l'instant.
+- **Firefox** : pas d'écoute gratuite ni de traduction intégrée (voir plus haut) ; le recalage pendant la lecture d'une vidéo simple demande Firefox 149 ou plus (avant, seul celui de la pré-écoute marche) ; le Firefox ordinaire n'installe le paquet qu'une fois signé par Mozilla.
+- **Recalage automatique** : il lui faut une vingtaine de secondes de son avec quelques répliques ; sur une vidéo simple (sans pré-écoute), il se fait pendant la lecture. S'il n'est pas sûr (musique très forte, fichier d'une autre version du film), il ne déplace rien : Alt+Maj+← / → recale à la main.
+- Pas de recherche automatique de fichiers de sous-titres : une prochaine étape possible.
+- Sur aucune boutique, par choix : on installe le paquet en mode développeur (Chrome, Edge) ou le .xpi (Firefox).

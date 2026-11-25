@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Lecteur de test</title>
+<style>
+  body { margin: 0; background: #0d1020; color: #eef; font-family: system-ui, sans-serif; }
+  .lecteur { position: relative; width: 640px; height: 360px; margin: 20px; background: #000; }
+  .lecteur video { width: 100%; height: 100%; display: block; }
+  .barre { margin: 0 20px; display: flex; gap: 8px; }
+</style>
+<div class="lecteur" id="lecteur"><video id="v" playsinline></video></div>
+<div class="barre">
+  <button id="pe-lecteur">Plein écran (lecteur)</button>
+  <button id="pe-video">Plein écran (vidéo)</button>
+  <button id="sortir">Sortir du plein écran</button>
+</div>
+<script>
+  const p = new URLSearchParams(location.search);
+  const v = document.getElementById('v');
+  v.muted = p.get('son') !== '1';           // muette par défaut, comme un aperçu ; ?son=1 pour une vraie lecture
+  if (p.get('titre')) document.title = p.get('titre');
+  v.src = p.get('src') || '/medias/film.webm';
+  document.getElementById('pe-lecteur').onclick = () => document.getElementById('lecteur').requestFullscreen();
+  document.getElementById('pe-video').onclick = () => v.requestFullscreen();
+  document.getElementById('sortir').onclick = () => document.exitFullscreen();
+</script>
+</html>

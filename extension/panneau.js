@@ -1,0 +1,288 @@
+// Panneau de l'extension : un interrupteur, une langue, et le reste se fait seul.
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature' };
+  const NOMS_LANGUES = { fr: 'français', en: 'anglais' };
+  const params = new URLSearchParams(location.search);
+  let ongletId = null, cible = null, reglages = { ...DEFAUTS }, cle = '', auto = true;
+  let montrerCle = false, dispoTraduction = null, lu = false, pageInterdite = false;
+
+  const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const virgule = (n) => String((Math.round(n * 10) / 10).toFixed(1)).replace('.', ',');
+  // Les sous-titres tournent-ils sur cette vidéo ? (allumés par la personne, ou partis tout seuls)
+  const allume = () => reglages.actif === true || (!!cible && cible.mode !== 'arret' && reglages.actif !== false);
+
+  async function envoyer(msg) {
+    if (!cible) return null;
+    try { return await chrome.tabs.sendMessage(ongletId, msg, { frameId: cible.cadreId }); } catch (e) { return null; }
+  }
+
+  // Allumer ou éteindre ici n'est vrai, côté page, qu'une fois le message reçu. D'ici là, un état de la page plus
+  // ancien (qui arrive pendant l'enregistrement) ne doit pas effacer ce choix (défaut vu le 24 nov. : interrupteur
+  // qui ne s'allume pas, site pas retenu).
+  let allumageEnCours = null;   // { actif, jusqua }
+  const retenirAllumage = (actif) => { allumageEnCours = { actif, jusqua: Date.now() + 3000 }; };
+
+  async function sauver() {
+    if (!cible) return;
+    const site = cible.site, choix = { ...reglages, v: 2 };   // pris tout de suite ; v: 2 = choix faits avec cette version (voir contenu.js)
+    const d = await chrome.storage.local.get(['sites']);
+    const sites = d.sites || {};
+    sites[site] = choix;
+    await chrome.storage.local.set({
+      sites,
+      defauts: { langueSous: choix.langueSous, langueFilm: choix.langueFilm, moteur: choix.moteur, taille: choix.taille, style: choix.style },
+    });
+  }
+
+  async function changer(partiel, relancer) {
+    reglages = { ...reglages, ...partiel };
+    rendre();
+    await sauver();
+    if (allume()) await envoyer({ type: 'appliquer', reglages, relancer: !!relancer });
+  }
+
+  function choisirCible(cadres) {
+    let meilleur = null, max = -1;
+    for (const c of Object.values(cadres || {})) {
+      if (!c || !c.video) continue;
+      const s = c.video.largeur * c.video.hauteur * (c.video.lecture ? 2 : 1) * (c.mode !== 'arret' ? 4 : 1);
+      if (s > max) { max = s; meilleur = c; }
+    }
+    return meilleur;
+  }
+
+  function cocher(nom, valeur) {
+    const el = document.querySelector(`input[name="${nom}"][value="${valeur}"]`);
+    if (el) el.checked = true;
+  }
+
+  const NOTES_MOTEUR = {
+    gratuit: 'Reconnaissance de Chrome, sans clé. Le texte arrive juste après la voix.',
+    precis: 'Whisper par Groq, avec la pré-écoute : le texte arrive avec la voix, bien ponctué.',
+  };
+
+  const langueEffective = () => (cible && cible.langueFilm) || (reglages.langueFilm === 'auto' ? 'fr' : reglages.langueFilm);
+
+  async function verifierTraduction() {
+    const besoin = reglages.source !== 'fichier' && langueEffective() !== reglages.langueSous && (reglages.moteur === 'gratuit' || !cle);
+    if (!besoin) { dispoTraduction = null; return; }
+    try {
+      dispoTraduction = typeof Translator !== 'undefined'
+        ? await Translator.availability({ sourceLanguage: langueEffective(), targetLanguage: reglages.langueSous })
+        : 'unavailable';
+    } catch (e) { dispoTraduction = 'unavailable'; }
+  }
+
+  function rendre() {
+    const ligne = $('#ligne-video'), texte = $('#texte-video'), inter = $('#interrupteur');
+    ligne.classList.remove('trouvee', 'protegee');
+    $('#auto').setAttribute('aria-checked', String(auto));
+    if (!cible) {
+      texte.textContent = pageInterdite ? 'Page fermée aux extensions' : 'Aucune vidéo';
+      $('#vide-titre').textContent = pageInterdite ? 'Chrome ne laisse pas les extensions agir sur cette page.' : 'Aucune vidéo trouvée sur cette page.';
+      $('#vide-texte').textContent = pageInterdite ? 'C’est le cas des pages de Chrome et de la boutique d’extensions.' : 'Lance la vidéo, puis rouvre ce panneau.';
+      $('#vide').hidden = false; $('#reglages').hidden = true;
+      inter.disabled = true; inter.setAttribute('aria-checked', 'false');
+      return;
+    }
+    $('#vide').hidden = true; $('#reglages').hidden = false;
+    inter.disabled = false;
+    inter.setAttribute('aria-checked', String(allume()));
+    const v = cible.video;
+    ligne.classList.add(v.protege ? 'protegee' : 'trouvee');
+    texte.textContent = (v.protege ? 'Vidéo protégée' : 'Vidéo trouvée') + (v.lecture ? ' · en lecture' : ' · en pause') + (cible.cadre ? ' · lecteur intégré' : '');
+
+    cocher('langueSous', reglages.langueSous);
+    cocher('source', reglages.source === 'fichier' ? 'fichier' : 'ia');
+    cocher('langueFilm', reglages.langueFilm === 'fr' || reglages.langueFilm === 'en' ? reglages.langueFilm : 'auto');
+    cocher('moteur', reglages.moteur);
+    cocher('taille', String(reglages.taille));
+    cocher('style', ['boite', 'contour'].includes(reglages.style) ? reglages.style : 'signature');
+    const fichier = reglages.source === 'fichier';
+    $('#bloc-ia').hidden = fichier;
+    $('#bloc-fichier').hidden = !fichier;
+    const RECALAGE = { ecoute: ' · calage sur la voix…', cale: ' · calé sur la voix', manuel: ' · recalé à la main' };
+    $('#nom-fichier').textContent = cible.fichier
+      ? 'Fichier chargé : ' + cible.fichier.nom + ' (' + cible.fichier.repliques + ' répliques)' + (RECALAGE[cible.fichier.recalage] || '')
+      : 'Ou dépose-le directement sur la vidéo.';
+    // Sans reconnaissance vocale (Firefox) : pas de choix de moteur, l'IA écoute avec la clé Groq
+    const sansEcoute = cible.ecouteGratuite === false;
+    $('#choix-moteur').hidden = sansEcoute;
+    $('#note-moteur').textContent = sansEcoute
+      ? 'Ce navigateur n’a pas encore de reconnaissance vocale : l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.'
+      : NOTES_MOTEUR[reglages.moteur] || '';
+    const nom = NOMS_LANGUES[langueEffective()] || langueEffective();
+    $('#langue-film').textContent = 'Le film parle ' + nom + (cible.langueAuto !== false && reglages.langueFilm === 'auto' ? ', reconnu tout seul.' : '.');
+    $('#bloc-cle').hidden = fichier || !(montrerCle || ((reglages.moteur === 'precis' || sansEcoute) && !cle));
+    $('#bloc-traduction').hidden = !(dispoTraduction === 'downloadable' || dispoTraduction === 'downloading' || $('#etat-traduction').textContent);
+    const dec = +reglages.decalage || 0;
+    $('#decalage').textContent = (dec > 0.04 ? '+' : dec < -0.04 ? '−' : '') + virgule(Math.abs(dec)) + ' s';
+
+    const statut = $('#statut');
+    // En mode fichier, le nom du fichier est déjà affiché juste au-dessus : pas de doublon
+    const redondant = cible.mode === 'fichier' && cible.ton === 'ok';
+    const eteint = reglages.actif === false;
+    const message = eteint
+      ? 'Éteint pour ce site. Allume l’interrupteur : il repartira tout seul à chaque vidéo de ce site.'
+      : (allume() && !redondant ? cible.message : '');
+    statut.hidden = !message;
+    statut.textContent = message || '';
+    statut.className = 'statut ' + (eteint ? 'info' : (cible.ton || 'info'));
+  }
+
+  async function lireEtat() {
+    const k = 'onglet-' + ongletId;
+    const cadres = (await chrome.storage.session.get(k))[k] || {};
+    const avant = cible && cible.cadreId;
+    cible = choisirCible(cadres);
+    if (cible && (avant !== cible.cadreId || !lu)) { reglages = { ...DEFAUTS, ...cible.reglages }; lu = true; await verifierTraduction(); }
+    else if (cible) {
+      // La page a pu changer l'allumage elle-même (fichier déposé sur la vidéo) : on suit, sauf si elle n'a pas encore reçu notre choix
+      const page = cible.reglages.actif;
+      if (allumageEnCours && (page === allumageEnCours.actif || Date.now() > allumageEnCours.jusqua)) allumageEnCours = null;
+      if (!allumageEnCours) reglages = { ...reglages, actif: page };
+      // Le décalage, c'est la page qui le tient (elle a pu se recaler toute seule sur la voix)
+      reglages = { ...reglages, decalage: +cible.reglages.decalage || 0 };
+    }
+    rendre();
+  }
+
+  // Les scripts de l'extension répondent-ils dans cet onglet ? (aucun script = la promesse est rejetée)
+  async function sonder() {
+    try { await chrome.tabs.sendMessage(ongletId, { type: 'etat?' }); return true; } catch (e) { return false; }
+  }
+  // Les y mettre, dans tous les cadres, avec les mêmes fichiers que le manifeste
+  async function brancher() {
+    try {
+      for (const cs of chrome.runtime.getManifest().content_scripts || []) {
+        await chrome.scripting.executeScript({ target: { tabId: ongletId, allFrames: true }, files: cs.js, world: cs.world === 'MAIN' ? 'MAIN' : 'ISOLATED' });
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+
+  async function init() {
+    ongletId = params.has('onglet') ? +params.get('onglet') : ((await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0] || {}).id;
+    const d = await chrome.storage.local.get(['cleGroq', 'auto']);
+    cle = String(d.cleGroq || '').trim();
+    auto = d.auto !== false;
+    chrome.storage.onChanged.addListener((ch, zone) => {
+      if (zone === 'session' && ch['onglet-' + ongletId]) lireEtat();
+      if (zone === 'local' && ch.cleGroq) { cle = String(ch.cleGroq.newValue || '').trim(); rendre(); }
+    });
+    if (!(await sonder())) {
+      // Onglet ouvert avant l'installation ou la mise à jour de l'extension : Chrome n'y a pas mis nos scripts.
+      if (await brancher()) { await attendre(250); await sonder(); }
+      else pageInterdite = true;
+    }
+    await attendre(150);
+    await lireEtat();
+    if (!cible) { await attendre(700); await lireEtat(); }
+  }
+
+  // ---------- Actions ----------
+  $('#interrupteur').addEventListener('click', async () => {
+    if (!cible) return;
+    if (allume()) {
+      reglages = { ...reglages, actif: false };   // éteint par la personne : il ne repartira plus tout seul sur ce site
+      retenirAllumage(false);
+      rendre();
+      await sauver();
+      await envoyer({ type: 'arreter' });
+    } else {
+      retenirAllumage(true);
+      await changer({ actif: true });
+    }
+  });
+
+  for (const nom of ['langueSous', 'source', 'langueFilm', 'moteur', 'style']) {
+    document.querySelectorAll(`input[name="${nom}"]`).forEach((el) => el.addEventListener('change', async () => {
+      await changer({ [nom]: el.value });
+      await verifierTraduction();
+      rendre();
+    }));
+  }
+  document.querySelectorAll('input[name="taille"]').forEach((el) => el.addEventListener('change', () => changer({ taille: +el.value })));
+
+  $('#auto').addEventListener('click', async () => {
+    auto = !auto;
+    rendre();
+    await chrome.storage.local.set({ auto });
+  });
+
+  // Plus tôt / plus tard : on envoie le pas, la page répond le nouveau décalage (le sien peut venir du recalage)
+  document.querySelectorAll('.nudge button').forEach((b) => b.addEventListener('click', async () => {
+    const r = await envoyer({ type: 'decalage', pas: +b.dataset.pas });
+    if (r && r.reglages) { reglages = { ...reglages, decalage: +r.reglages.decalage || 0 }; rendre(); await sauver(); }
+  }));
+
+  // Les raccourcis clavier, tels que Chrome les a enregistrés (la personne peut les changer)
+  async function afficherRaccourcis() {
+    try {
+      const ORDRE = ['basculer', 'rejouer', 'plus-tot', 'plus-tard'];
+      const liste = (await chrome.commands.getAll()).filter((c) => ORDRE.includes(c.name)).sort((x, y) => ORDRE.indexOf(x.name) - ORDRE.indexOf(y.name));
+      $('#liste-raccourcis').replaceChildren(...liste.map((c) => {
+        const li = document.createElement('li'), kbd = document.createElement('kbd'), d = document.createElement('span');
+        // Chrome écrit les flèches « Left arrow », « Right Arrow » : on garde ← et →
+        kbd.textContent = c.shortcut ? c.shortcut.replace(/\s*arrow\b/gi, '').replace(/Shift/g, 'Maj').replace(/Left|Gauche/g, '←').replace(/Right|Droite/g, '→') : 'aucun';
+        d.textContent = c.description;
+        li.append(kbd, d);
+        return li;
+      }));
+      $('#raccourcis').hidden = !liste.length;
+    } catch (e) { /* pas de raccourcis dans ce navigateur */ }
+  }
+  // Chrome : sa page des raccourcis ; Firefox : la sienne (Modules complémentaires, Gérer les raccourcis)
+  $('#changer-raccourcis').addEventListener('click', () => {
+    if (chrome.commands && chrome.commands.openShortcutSettings) chrome.commands.openShortcutSettings();
+    else chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  });
+  afficherRaccourcis();
+
+  $('#choix-fichier').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (!/\.(srt|vtt)$/i.test(f.name)) { $('#nom-fichier').textContent = 'Format non pris en charge : choisis un fichier .srt ou .vtt.'; return; }
+    const texte = await f.text();
+    reglages = { ...reglages, actif: true, decalage: 0, source: 'fichier' };
+    retenirAllumage(true);
+    await sauver();
+    await envoyer({ type: 'fichier', nom: f.name, texte });
+    await attendre(100);
+    await lireEtat();
+  });
+
+  $('#enregistrer-cle').addEventListener('click', async () => {
+    const valeur = $('#cle').value.trim(), etatCle = $('#etat-cle');
+    if (!valeur) { etatCle.textContent = 'Colle ta clé (elle commence par gsk_).'; return; }
+    etatCle.textContent = 'Vérification…';
+    const r = await chrome.runtime.sendMessage({ type: 'tester-cle', cle: valeur });
+    if (!r || !r.ok) { etatCle.textContent = (r && r.erreur) || 'Clé refusée.'; return; }
+    await chrome.storage.local.set({ cleGroq: valeur });
+    cle = valeur; montrerCle = false; $('#cle').value = '';
+    etatCle.textContent = '';
+    rendre();
+    if (allume()) await envoyer({ type: 'appliquer', reglages, relancer: true });
+  });
+  $('#changer-cle').addEventListener('click', () => { montrerCle = true; if (reglages.source === 'fichier') reglages.source = 'ia'; rendre(); $('#cle').focus(); });
+
+  $('#preparer-traduction').addEventListener('click', async () => {
+    const etatT = $('#etat-traduction');
+    if (typeof Translator === 'undefined') { etatT.textContent = 'La traduction intégrée n’existe pas dans ce navigateur.'; return; }
+    etatT.textContent = 'Téléchargement…';
+    try {
+      const t = await Translator.create({
+        sourceLanguage: langueEffective(), targetLanguage: reglages.langueSous,
+        monitor(m) { m.addEventListener('downloadprogress', (e) => { etatT.textContent = 'Téléchargement : ' + Math.round(e.loaded * 100) + ' %'; }); },
+      });
+      if (t && t.destroy) t.destroy();
+      etatT.textContent = 'Traduction prête.';
+      dispoTraduction = 'available';
+      if (allume()) await envoyer({ type: 'appliquer', reglages, relancer: true });
+    } catch (e) { etatT.textContent = 'Échec du téléchargement : ' + (e && e.message ? e.message : e); }
+  });
+
+  init();
+})();
