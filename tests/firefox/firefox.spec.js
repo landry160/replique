@@ -150,7 +150,7 @@ test('Firefox : lecteur intégré d’un autre site : réglages rangés sous le 
     await ff.onglet(BASE + '/pages/cadre.html');
     const etat = await ff.attendre(() => envoyer(ff, '/pages/cadre.html', { type: 'etat?' }, 'localhost:4791/pages/video.html'), { message: 'script dans le cadre' });
     expect(etat.cadre).toBe(true);
-    // Témoin : comme dans Firefox 128 à 14x, le cadre ignore le site qui l'affiche (Firefox 151, lui, a ancestorOrigins)
+    // Témoin : comme dans les Firefox 140 à 14x, le cadre ignore le site qui l'affiche (Firefox 151, lui, a ancestorOrigins)
     const vu = await ff.executer(ff.outil, async () => {
       const t = (await browser.tabs.query({})).find((x) => (x.url || '').includes('/pages/cadre.html'));
       const r = await browser.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, func: () => (location.href.includes('/pages/video.html') ? typeof location.ancestorOrigins : 'page') });

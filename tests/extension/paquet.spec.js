@@ -67,9 +67,9 @@ test('Paquet Firefox : le même code, avec le manifeste que Firefox attend', () 
   expect(f.background).toEqual({ scripts: ['fond.js'] });               // pas de « service worker » d'extension dans Firefox
   expect(f.permissions).not.toContain('offscreen');                      // pas de document hors écran
   expect(f.permissions).toEqual(chrome.permissions.filter((x) => x !== 'offscreen'));
-  expect(f.browser_specific_settings.gecko).toEqual({ id: 'replique@landrytchouela.com', strict_min_version: '128.0' });
+  expect(f.browser_specific_settings.gecko).toEqual({ id: 'replique@landrytchouela.com', strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } });
   expect(JSON.stringify(f.web_accessible_resources)).not.toContain('use_dynamic_url');
-  expect(f.content_scripts).toEqual(chrome.content_scripts);              // mêmes scripts, MAIN world compris (Firefox 128+)
+  expect(f.content_scripts).toEqual(chrome.content_scripts);              // mêmes scripts, MAIN world compris (Firefox 140+)
   expect(f.commands).toEqual(chrome.commands);
   expect(chrome.background).toEqual({ service_worker: 'fond.js' });      // le manifeste de Chrome, lui, n'a pas bougé
   const { firefox } = fabriquerPaquet();

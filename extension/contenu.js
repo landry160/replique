@@ -15,7 +15,7 @@
   const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature' };
   const enCadre = window.top !== window;
   // Le site visité (celui de l'onglet), même depuis le cadre d'un lecteur intégré : Chrome le donne (ancestorOrigins) ;
-  // Firefox aussi depuis peu (151 l'a ; pas les versions plus anciennes, dès 128) : sinon on le demande au service de
+  // Firefox aussi depuis peu (151 l'a ; pas les versions plus anciennes, dès 140) : sinon on le demande au service de
   // fond (voir chargerReglages). Le test Firefox du lecteur intégré coupe ancestorOrigins pour garder ce cas couvert.
   let siteConnu = !enCadre;
   let site = (() => {

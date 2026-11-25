@@ -43,8 +43,8 @@ Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne,
 
 | Paquet | Pour | Installer |
 |---|---|---|
-| `dist/replique-0.5.0-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
-| `dist/replique-0.5.0-firefox.xpi` | Firefox 128 et plus | Firefox Developer Edition : `xpinstall.signatures.required` à `false` dans `about:config`, puis glisser le fichier dans Firefox ; Firefox ordinaire : une fois signé par Mozilla (signature gratuite « non listée », sans apparaître sur la boutique) |
+| `dist/replique-0.5.1-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
+| `dist/replique-0.5.1-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
 
 C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
 
@@ -167,7 +167,7 @@ Rien n'est gardé, ni vidéo ni texte. Mais quand l'IA écoute, le son part aill
 - **Écoute directe sans clé** : la ponctuation se limite à la majuscule, au « ? » des questions qui commencent par un mot de question (« est-ce que », « pourquoi », « what »…) et au point. Avec une clé Groq, Llama remet la vraie ponctuation environ une demi-seconde après la fin de la phrase.
 - Le mot allumé n'existe qu'en pré-écoute (Whisper donne l'heure de chaque mot) et sans traduction.
 - Testé dans Chromium (tests automatiques), Chrome (preuves) et Firefox Developer Edition 151 (tests automatiques). Edge, Brave, Opera : même paquet que Chrome, pas encore essayés. Pas de Safari. Panneau en français seulement pour l'instant.
-- **Firefox** : pas d'écoute gratuite ni de traduction intégrée (voir plus haut) ; le recalage pendant la lecture d'une vidéo simple demande Firefox 149 ou plus (avant, seul celui de la pré-écoute marche) ; le Firefox ordinaire n'installe le paquet qu'une fois signé par Mozilla.
+- **Firefox** : pas d'écoute gratuite ni de traduction intégrée (voir plus haut) ; le recalage pendant la lecture d'une vidéo simple demande Firefox 149 ou plus (avant, seul celui de la pré-écoute marche) ; chaque nouvelle version du .xpi doit être signée par Mozilla (addons.mozilla.org, « On your own ») avant de s'installer dans le Firefox ordinaire.
 - **Recalage automatique** : il lui faut une vingtaine de secondes de son avec quelques répliques ; sur une vidéo simple (sans pré-écoute), il se fait pendant la lecture. S'il n'est pas sûr (musique très forte, fichier d'une autre version du film), il ne déplace rien : Alt+Maj+← / → recale à la main.
 - Pas de recherche automatique de fichiers de sous-titres : une prochaine étape possible.
 - Sur aucune boutique, par choix : on installe le paquet en mode développeur (Chrome, Edge) ou le .xpi (Firefox).

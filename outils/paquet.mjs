@@ -14,15 +14,16 @@ export const ID_FIREFOX = 'replique@landrytchouela.com';
 
 // Le manifeste de Firefox, tiré de celui de Chrome : Firefox fait tourner la partie de fond comme une page (pas de
 // « service worker » d'extension), n'a ni document hors écran ni adresses changeantes pour les fichiers de l'extension,
-// et demande un identifiant d'extension (pour la signature de Mozilla). MAIN world et cadres : Firefox 128 et plus.
+// et demande un identifiant d'extension (pour la signature de Mozilla). Firefox 140 et plus : la version longue durée (ESR) et la première qui comprend la déclaration de collecte.
 export function manifesteFirefox(m) {
   const f = JSON.parse(JSON.stringify(m));
   f.background = { scripts: [m.background.service_worker] };
   f.permissions = (f.permissions || []).filter((p) => p !== 'offscreen');
   f.web_accessible_resources = (f.web_accessible_resources || []).map(({ use_dynamic_url, ...reste }) => reste);
   delete f.minimum_chrome_version;
-  // (Pour la signature de Mozilla, il faudra déclarer la collecte : le son des vidéos part chez Google ou Groq quand l'IA écoute.)
-  f.browser_specific_settings = { gecko: { id: ID_FIREFOX, strict_min_version: '128.0' } };
+  // Déclaration de collecte exigée par Mozilla : quand l'IA écoute, le son de la vidéo (contenu du site) part chez Groq.
+  // Firefox la montre à l'installation ; sans elle, pas de signature.
+  f.browser_specific_settings = { gecko: { id: ID_FIREFOX, strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } } };
   return f;
 }
 
@@ -72,7 +73,7 @@ METTRE À JOUR
 ` + commun(version);
 
 const LISEZ_MOI_FIREFOX = (version) => `Réplique ${version} : des sous-titres français ou anglais sur n'importe quelle vidéo
-Pour Firefox (128 et plus)
+Pour Firefox (140 et plus)
 =========================================================================
 
 INSTALLER
@@ -90,6 +91,9 @@ temporaire… » → choisis le fichier .xpi (il disparaît au redémarrage de F
 
 La première fois, autorise Réplique sur tous les sites si Firefox le demande (Modules complémentaires → Réplique
 → Permissions) : il en a besoin pour trouver la vidéo et y poser les sous-titres.
+
+À l'installation, Firefox indique que Réplique transmet du « contenu de site web » : c'est le son de la
+vidéo, envoyé à Groq seulement quand l'IA écoute avec ta clé. Rien d'autre ne sort, et rien n'est gardé.
 
 C'est tout. L'icône ouvre le panneau : langue des sous-titres, fichier .srt ou .vtt, clé Groq, réglages fins.
 

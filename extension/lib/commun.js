@@ -2,7 +2,7 @@
 (function (racine) {
   'use strict';
   const STP = racine.STP = racine.STP || {};
-  STP.version = '0.5.0';
+  STP.version = '0.5.1';
 
   STP.enBase64 = function (u8) {
     let s = '';
