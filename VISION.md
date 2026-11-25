@@ -71,13 +71,13 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 
 ## Versions de référence
 
-- v0.1 (prototype) : à noter au premier commit.
+- v0.1 à v0.4 (24 nov.) : versions de travail, jamais commitées (le premier commit est la 0.5.0).
 - v0.3 (24 nov.) : style Signature cuivré, mot allumé, vraie ponctuation en écoute directe, extraits sans miettes sur YouTube.
 - v0.4 (24 nov.) : nom « Réplique », recalage automatique des fichiers, raccourcis clavier, paquet ZIP à télécharger, interrupteur recentré, langue du film confirmée avant d’être imposée.
-- v0.5 (24 nov.) : version Firefox (même code, paquet .xpi), testée dans le vrai Firefox Developer Edition. Rien n’est encore commité.
+- **v0.5.0 (24-25 nov.) : premier commit (`7c37350`), étiquette `v0.5.0`, point de retour en cas de dérive.** Version Firefox (même code, paquet .xpi), testée dans le vrai Firefox Developer Edition. Les deux paquets sont joints à la version 0.5.0 du dépôt privé `landry160/replique`.
 
 ## Prochaines phases (dans l’ordre voulu)
 
 1. **Les fonctionnalités d’abord**, dans l’extension : ce qui rend le produit haut de gamme, fluide et précis.
-2. Le paquet dans son dépôt (une version = un ZIP à télécharger), à envoyer à qui le veut.
+2. Le paquet dans son dépôt (une version = un ZIP et un .xpi à télécharger), à envoyer à qui le veut — en place depuis la 0.5.0.
 3. Peut-être une application Windows (à partir de Verbe) pour les vidéos hors du navigateur, si l’usage le justifie.
