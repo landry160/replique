@@ -55,8 +55,8 @@ Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne,
 
 | Paquet | Pour | Installer |
 |---|---|---|
-| `dist/replique-0.7.0-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
-| `dist/replique-0.7.0-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
+| `dist/replique-0.7.1-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
+| `dist/replique-0.7.1-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
 
 C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
 
@@ -105,7 +105,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 
 **Dans le vrai Firefox Developer Edition 162** (`npm run test:firefox`, 9 tests) : le paquet `.xpi` s'installe ; un fichier `.srt` s'affiche au bon moment, style Signature et police Inter ; un fichier en retard se recale tout seul, avant la première réplique (pré-écoute) et pendant la lecture (vidéo simple) ; avec une clé Groq, la pré-écoute prépare les sous-titres avant la voix ; sans clé ni fichier, rien ne s'allume pour rien et le panneau propose la clé ; lecteur intégré d'un autre site : bon site retenu, raccourci transmis jusqu'au cadre ; avec une clé OpenSubtitles, le fichier d'un film est trouvé tout seul et recalé.
 
-**L'extension elle-même** (`npm test`, 70 tests, Chromium de Playwright avec une fausse API de Groq) :
+**L'extension elle-même** (`npm test`, 76 tests, Chromium de Playwright avec une fausse API de Groq) :
 - s'allume toute seule sur une vidéo qui joue avec le son ; pas sur un aperçu muet (sauf s'il retrouve le son) ; jamais sur un site éteint par la personne, ni quand le réglage général est coupé ; langue du film reconnue d'après le titre ;
 - fichier `.srt` au bon moment (à la milliseconde), décalage, texte posé en bas de la vidéo et qui monte au-dessus des commandes ;
 - style Signature par défaut : une seule plaque pour les deux lignes, liseré cuivré, police Inter bien chargée par la page ; « Sur fond » aux lignes collées ; « Contour » ;
@@ -113,6 +113,9 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 - lecteur dans un cadre d'un autre site ; réglages rangés sous le site visité ;
 - panneau : trouve la vidéo, charge un fichier, garde les choix du site, montre la vraie source, éteint tout ; un état de la page qui arrive pendant l'enregistrement n'efface plus le choix « allumé » (course reproduite exprès : l'ancien panneau échoue, le nouveau passe) ;
 - fichier glissé sur la vidéo ;
+- **lecteurs « à ombre »** (shadow DOM, comme Internet Archive) : vidéo trouvée même créée après coup, Réplique s'allume à la lecture, fichier affiché au bon moment ;
+- **fiabilité face à Groq** : deux appels qui ne répondent jamais sont abandonnés après un délai, puis refaits, et la pré-écoute continue ; la limite du jour est annoncée avec son heure de reprise (pas « 60 s » en boucle), l'écoute gratuite prend le relais, et l'alerte n'est plus effacée par « préparation » ;
+- **diagnostic** : « Copier le diagnostic » (réglages fins) donne l'état de Réplique sans texte, nom de fichier, adresse ou titre de page, ni clé ;
 - **deux langues à la fois** : fichier anglais, sa traduction française au-dessus (traduite par lots de 30 au plus), retirée par l'interrupteur, réglage retenu ; pré-écoute traduite : la phrase d'origine au-dessus, sans traduction vers l'anglais ; sans traduction possible, le panneau le dit et la réplique reste ;
 - **chaque film se souvient** : fichier déposé et recalé, retrouvé tout seul au retour sur le film (même décalage, bon texte au bon moment) ; un décalage réglé à la main gardé tel quel, sans recalage par-dessus ; un fichier d'OpenSubtitles retenu seulement une fois calé (jamais un candidat écarté), et retrouvé sans nouvelle recherche ; sous-titres passés en anglais : le fichier français laissé de côté ; 40 films au plus ; « Oublier ce film » efface tout ;
 - **fichier trouvé tout seul (OpenSubtitles)** : titre de la page nettoyé (« Mon Film (2019) - Regarder en VF »), recherche dans la langue des sous-titres ; le fichier le plus téléchargé mais sans rapport avec le film est écarté par la voix, le suivant est calé à 0,05 s près ; jamais une traduction automatique ; pas de recherche sans clé ni pour une vidéo courte ; limite de téléchargements : un seul essai, dit clairement ; deux démarrages pendant la recherche partagent la même réponse ; sous-titres passés en anglais : nouveau fichier anglais ; la clé se vérifie et s'enregistre dans le panneau ;
@@ -140,7 +143,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 ```bash
 npm install          # Playwright 1.56.1 et hls.js (tests seulement : l'extension n'a aucune dépendance)
 npm run medias       # fabrique les vidéos de test (voix de synthèse Windows + ffmpeg) dans tests/medias
-npm test             # 70 tests de l'extension (Chromium)
+npm test             # 76 tests de l'extension (Chromium)
 npm run test:firefox # 9 tests dans le vrai Firefox Developer Edition (piloté par WebDriver BiDi)
 npm run preuves      # 3 preuves dans le vrai Google Chrome
 npm run paquet       # les deux paquets à télécharger : -chrome-edge.zip et -firefox.xpi (avec LISEZ-MOI.txt)
@@ -182,7 +185,8 @@ Aucune vidéo n'est gardée. Les sous-titres de chaque film (le fichier et son d
 - **Écoute directe sans clé** : la ponctuation se limite à la majuscule, au « ? » des questions qui commencent par un mot de question (« est-ce que », « pourquoi », « what »…) et au point. Avec une clé Groq, Llama remet la vraie ponctuation environ une demi-seconde après la fin de la phrase.
 - Le mot allumé n'existe qu'en pré-écoute (Whisper donne l'heure de chaque mot) et sans traduction.
 - Testé dans Chromium (tests automatiques), Chrome (preuves) et Firefox Developer Edition 162 (tests automatiques). Edge, Brave, Opera : même paquet que Chrome, pas encore essayés. Pas de Safari. Panneau en français seulement pour l'instant.
-- **Firefox** : pas d'écoute gratuite ni de traduction intégrée (voir plus haut) ; le recalage pendant la lecture d'une vidéo simple demande Firefox 149 ou plus (avant, seul celui de la pré-écoute marche) ; chaque nouvelle version du .xpi doit être signée par Mozilla (addons.mozilla.org, « On your own ») avant de s'installer dans le Firefox ordinaire.
+- **Firefox** : l'écoute gratuite demande d'abord de télécharger le français et l'anglais depuis le panneau (Firefox 162 et plus ; jamais encore essayée sur un vrai film) ; pas de traduction intégrée (la traduction passe par Groq) ; le recalage pendant la lecture d'une vidéo simple demande Firefox 149 ou plus (avant, seul celui de la pré-écoute marche) ; chaque nouvelle version du .xpi doit être signée par Mozilla (addons.mozilla.org, « On your own ») avant de s'installer dans le Firefox ordinaire.
 - **Recalage automatique** : il lui faut une vingtaine de secondes de son avec quelques répliques ; sur une vidéo simple (sans pré-écoute), il se fait pendant la lecture. S'il n'est pas sûr (musique très forte, fichier d'une autre version du film), il ne déplace rien : Alt+Maj+← / → recale à la main.
-- Pas de recherche automatique de fichiers de sous-titres : une prochaine étape possible.
+- **Fichier trouvé tout seul** : seulement avec une clé OpenSubtitles, pour une vidéo de plus de 20 minutes, d'après le titre de la page (un titre très bruité peut tromper la recherche ; un mauvais fichier est écarté par la voix). Quelques téléchargements par jour avec un compte gratuit.
+- **Essais sur de vrais sites (27 nov.)**, avec un faux Groq local (ni clé ni son envoyé ailleurs) : YouTube en anglais et en français, pré-écoute captée et décodée, 90 à 100 % des sous-titres prêts avant leur réplique, plein écran ; Internet Archive : vidéo trouvée (lecteur à ombre, corrigé ce jour-là), dans le vrai Firefox. Pas encore : sites de streaming avec pubs ou lecteurs verrouillés, ni la justesse des mots (il faut la vraie clé). Vimeo bloque les navigateurs automatisés.
 - Sur aucune boutique, par choix : on installe le paquet en mode développeur (Chrome, Edge) ou le .xpi (Firefox).

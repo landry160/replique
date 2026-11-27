@@ -100,7 +100,7 @@ function json(res, code, objet) {
 
 // /groq-nn/ : la même API, mais Whisper « entend » le premier extrait en norvégien (comme un passage de musique
 // mal reconnu), puis du français. Sert à vérifier qu'une langue mal entendue ne déclenche pas de traduction.
-let appelsNn = 0;
+let appelsNn = 0, appelsLents = 0;
 // /groq-en/ : pareil, mais le premier extrait est « entendu » en anglais (l'intro musicale d'un film français).
 function langueEntendue(chemin, imposee) {
   if (imposee) return { fr: 'french', en: 'english' }[imposee] || imposee;
@@ -115,6 +115,14 @@ async function fausseApi(req, res, chemin) {
   if (chemin.endsWith('/models')) { json(res, 200, { data: [{ id: 'whisper-large-v3-turbo' }, { id: 'llama-3.3-70b-versatile' }] }); return; }
   if (chemin.endsWith('/audio/transcriptions')) {
     const champs = lireMultipart(await lireCorps(req), req.headers['content-type']);
+    // /groq-lent/ : les deux premières transcriptions ne répondent jamais (un appel bloqué ne doit pas figer la pré-écoute)
+    // /groq-limite/ : chaque transcription tombe sur la limite du jour (Groq demande d'attendre 2 h)
+    if (chemin.startsWith('/groq-lent/') && appelsLents++ < 2) { journal.push({ type: 'transcription-bloquee', quand: Date.now() }); return; }
+    if (chemin.startsWith('/groq-limite/')) {
+      journal.push({ type: 'transcription-limite', quand: Date.now() });
+      res.writeHead(429, { 'Content-Type': 'application/json', 'retry-after': '7200' }).end(JSON.stringify({ error: { message: 'Rate limit reached for model whisper-large-v3-turbo: requests per day (RPD)' } }));
+      return;
+    }
     const { duree, zones } = zonesDeParole(champs.file);
     const segments = zones.map((z, i) => ({ id: i, seek: 0, start: +z.debut.toFixed(2), end: +z.fin.toFixed(2), text: ` Réplique entendue ${i + 1}.`, tokens: [], temperature: 0, avg_logprob: -0.2, compression_ratio: 1.1, no_speech_prob: 0.02 }));
     const words = zones.flatMap((z, i) => { const d = (z.fin - z.debut) / 3; return ['Réplique', 'entendue', `${i + 1}.`].map((w, k) => ({ word: w, start: +(z.debut + k * d).toFixed(2), end: +(z.debut + (k + 1) * d).toFixed(2) })); });
@@ -185,8 +193,8 @@ export function demarrer(port = PORT) {
       const url = new URL(req.url, 'http://x');
       const chemin = decodeURIComponent(url.pathname);
       if (chemin === '/__sante') { res.writeHead(200).end('ok'); return; }
-      if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; } json(res, 200, copie); return; }
-      if (/^\/groq(-nn|-en)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
+      if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; appelsLents = 0; } json(res, 200, copie); return; }
+      if (/^\/groq(-nn|-en|-lent|-limite)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
       if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
       // Le lecteur de test, servi avec les règles d'écriture strictes de YouTube (Trusted Types)

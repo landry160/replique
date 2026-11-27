@@ -12,6 +12,15 @@ async function config() {
   return { cle: String(d.cleGroq || '').trim(), api: String(d.apiBase || API_DEFAUT).replace(/\/+$/, '') };
 }
 
+// Délai maximum de chaque appel (revue du 27 nov.) : la pré-écoute n'envoie que deux extraits à la fois ; deux appels
+// bloqués la figeaient pour le reste du film. Réglable pour les tests (delaiGroq, en ms).
+async function delaiMax(defaut) {
+  let ms = defaut;
+  try { const d = await chrome.storage.local.get('delaiGroq'); if (+d.delaiGroq > 0) ms = +d.delaiGroq; } catch (e) { /* rien */ }
+  return AbortSignal.timeout(ms);
+}
+const tropLong = (e) => !!e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+
 // Les écritures d'état passent une à la fois (plusieurs cadres peuvent écrire en même temps)
 let file = Promise.resolve();
 const enFile = (fn) => { const p = file.then(fn, fn); file = p.catch(() => {}); return p; };
@@ -72,8 +81,8 @@ async function transcrire({ wav, langue }) {
   fd.append('temperature', '0');
   if (langue === 'fr' || langue === 'en') fd.append('language', langue);
   let r;
-  try { r = await fetch(api + '/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle }, body: fd }); }
-  catch (e) { return { ok: false, code: 'reseau', erreur: 'Groq est injoignable : vérifie ta connexion.' }; }
+  try { r = await fetch(api + '/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle }, body: fd, signal: await delaiMax(30_000) }); }
+  catch (e) { return tropLong(e) ? { ok: false, code: 'delai', erreur: 'Groq met trop de temps à répondre : nouvel essai dans un instant.' } : { ok: false, code: 'reseau', erreur: 'Groq est injoignable : vérifie ta connexion.' }; }
   if (!r.ok) return erreurHttp(r);
   const j = await r.json();
   return { ok: true, langue: j.language || null, segments: j.segments || [], mots: j.words || [] };
@@ -97,7 +106,7 @@ async function traduireGroq({ de, vers, lignes }) {
     ],
   };
   let r;
-  try { r = await fetch(api + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }); }
+  try { r = await fetch(api + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps), signal: await delaiMax(30_000) }); }
   catch (e) { return { ok: false, code: 'reseau' }; }
   if (!r.ok) return erreurHttp(r);
   try {
@@ -134,7 +143,7 @@ async function ponctuer({ langue, texte }) {
     ],
   };
   let r;
-  try { r = await fetch(api + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }); }
+  try { r = await fetch(api + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps), signal: await delaiMax(30_000) }); }
   catch (e) { return { ok: false, code: 'reseau' }; }
   if (!r.ok) return erreurHttp(r);
   try {
@@ -174,7 +183,7 @@ async function traduireLocal({ de, vers, textes }) {
 async function testerCle({ cle }) {
   const { api } = await config();
   try {
-    const r = await fetch(api + '/models', { headers: { Authorization: 'Bearer ' + String(cle || '').trim() } });
+    const r = await fetch(api + '/models', { headers: { Authorization: 'Bearer ' + String(cle || '').trim() }, signal: await delaiMax(15_000) });
     if (r.ok) return { ok: true };
     return erreurHttp(r);
   } catch (e) { return { ok: false, code: 'reseau', erreur: 'Groq est injoignable : vérifie ta connexion.' }; }
@@ -202,7 +211,7 @@ async function chercherSousTitres({ titre, annee, saison, episode, langue }, _ex
   const p = { query: titre, languages: langue, year: annee };
   if (saison) { p.season_number = saison; p.episode_number = episode; }
   let r;
-  try { r = await fetch(api + '/subtitles?' + requeteOS(p), { headers: enTetesOS(cle) }); } catch (e) { return { ok: false, code: 'reseau' }; }
+  try { r = await fetch(api + '/subtitles?' + requeteOS(p), { headers: enTetesOS(cle), signal: await delaiMax(20_000) }); } catch (e) { return { ok: false, code: 'reseau' }; }
   if (!r.ok) return { ok: false, code: codeOS(r) };
   const j = await r.json().catch(() => ({}));
   // Les meilleurs d'abord : pas de traduction automatique, sans descriptions des sons, les plus téléchargés
@@ -222,11 +231,11 @@ async function telechargerSousTitres({ id }) {
   const { cle, api } = await configOS();
   if (!cle) return { ok: false, code: 'sans-cle' };
   try {
-    const r = await fetch(api + '/download', { method: 'POST', headers: { ...enTetesOS(cle), 'Content-Type': 'application/json' }, body: JSON.stringify({ file_id: id }) });
+    const r = await fetch(api + '/download', { method: 'POST', headers: { ...enTetesOS(cle), 'Content-Type': 'application/json' }, body: JSON.stringify({ file_id: id }), signal: await delaiMax(20_000) });
     if (!r.ok) return { ok: false, code: codeOS(r) };
     const j = await r.json().catch(() => ({}));
     if (!j.link) return { ok: false, code: 'quota' };
-    const f = await fetch(j.link);
+    const f = await fetch(j.link, { signal: await delaiMax(20_000) });
     if (!f.ok) return { ok: false, code: 'http-' + f.status };
     return { ok: true, texte: decoderTexte(new Uint8Array(await f.arrayBuffer())), restants: j.remaining ?? null };
   } catch (e) { return { ok: false, code: 'reseau' }; }

@@ -339,6 +339,16 @@
     await attendre(100);
     await lireEtat();
   });
+  // Diagnostic à coller dans une conversation : ce qui permet de réparer un échec sur un vrai site, sans rien de ce
+  // qu'on regarde (ni texte, ni nom de fichier, ni adresse ou titre de la page ; voir diagnostic() dans contenu.js)
+  $('#copier-diagnostic').addEventListener('click', async () => {
+    const etatD = $('#etat-diagnostic');
+    const d = await envoyer({ type: 'diagnostic' });
+    if (!d) { etatD.textContent = 'Aucune vidéo à diagnostiquer sur cette page.'; return; }
+    const texte = JSON.stringify({ ...d, panneau: { pageInterdite, cle: !!cle, cleOs: !!cleOs } }, null, 1);
+    try { await navigator.clipboard.writeText(texte); etatD.textContent = 'Diagnostic copié (sans texte ni adresse de la page) : colle-le dans ta conversation.'; }
+    catch (e) { etatD.textContent = 'Copie impossible ici : ' + ((e && e.message) || e); }
+  });
   $('#changer-cle-os').addEventListener('click', () => { montrerCleOs = true; rendre(); $('#cle-os').focus(); });
   $('#changer-cle').addEventListener('click', () => { montrerCle = true; if (reglages.source === 'fichier') reglages.source = 'ia'; rendre(); $('#cle').focus(); });
 

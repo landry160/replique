@@ -129,11 +129,20 @@
       let n = 0;
       while (pile.length && n < 6000) {
         const el = pile.pop(); n++;
-        if (el.shadowRoot) { liste.push(...el.shadowRoot.querySelectorAll('video')); pile.push(...el.shadowRoot.children); }
+        if (el.shadowRoot) { for (const v of el.shadowRoot.querySelectorAll('video')) { liste.push(v); brancherOmbre(v); } pile.push(...el.shadowRoot.children); }
         pile.push(...el.children);
       }
     }
     return [...new Set(liste)];
+  }
+  // Vidéo dans un composant à « ombre » (shadow DOM), comme le lecteur d'Internet Archive (vu le 27 nov.) : ses
+  // événements (playing, pause…) ne sortent pas de l'ombre, nos écouteurs du document ne les entendent pas. On les
+  // pose sur la vidéo elle-même, une fois.
+  const ombresBranchees = new WeakSet();
+  function brancherOmbre(v) {
+    if (ombresBranchees.has(v)) return;
+    ombresBranchees.add(v);
+    for (const [type, f] of Object.entries(ECOUTEURS_VIDEO)) v.addEventListener(type, f);
   }
   function score(v) {
     const r = v.getBoundingClientRect();
@@ -158,6 +167,7 @@
       const avant = C.video;
       C.video = v;
       if (v && C.mode !== 'arret' && avant) demarrer();
+      else if (v && peutDemarrerSeul(v)) demarrer();   // trouvée alors qu'elle joue déjà (vidéo dans une ombre, trouvée tard)
       if (!v && avant) arreter(true);
       rapporter(true);
     }
@@ -864,11 +874,18 @@
     echecMorceau(m, rep) {
       this.pris.retirer(m.a, m.b);
       const code = rep && rep.code;
+      this.journal.echec = (code || 'sans réponse') + (rep && rep.attente ? ' (attente ' + rep.attente + ' s)' : '');   // pour le diagnostic
       if (code === 'cle') { etat('erreur', rep.erreur || 'La clé Groq est refusée.'); this.pauseJusqua = Date.now() + 15000; return; }
       if (code === 'limite') {
-        const s = Math.min(60, Math.max(5, rep.attente || 20));
-        etat('alerte', 'Limite gratuite de Groq atteinte : reprise dans ' + s + ' s.');
+        // On attend ce que Groq demande, sans plafond : une limite du jour peut durer des heures, et « reprise dans
+        // 60 s » répété en boucle serait faux (revue du 27 nov.). En attendant, l'écoute gratuite prend le relais.
+        const s = Math.max(5, rep.attente || 20);
         this.pauseJusqua = Date.now() + s * 1000;
+        if (s <= 120) { etat('alerte', 'Limite gratuite de Groq atteinte : reprise dans ' + Math.round(s) + ' s.'); return; }
+        const fin = new Date(this.pauseJusqua), heure = fin.getHours() + ' h ' + String(fin.getMinutes()).padStart(2, '0');
+        demarrerSecours();
+        etat('alerte', 'Limite du jour de Groq atteinte : reprise vers ' + heure + '.'
+          + (ecouteGratuitePossible ? ' En attendant, l’écoute gratuite prend le relais.' : ' En attendant, un fichier .srt marche toujours.'));
         return;
       }
       this.echecs++;
@@ -1226,13 +1243,16 @@
       }
       arreterPre();
       const pre = new PreEcoute(v);
+      const messageAvant = C.message;
       const ok = await pre.armer();
       if (jeton !== C.jeton) { pre.arreter(); return; }
       if (ok) {
         C.pre = pre; C.mode = 'precis';
         lancerBoucle();
         demarrerSecours();
-        etat('info', 'Pré-écoute : préparation des sous-titres…');
+        // Le son déjà chargé part tout de suite chez Groq : une alerte (limite, clé refusée) a pu arriver pendant la mise
+        // en route ; « préparation » ne doit pas l'effacer (défaut trouvé le 27 nov. avec la limite du jour)
+        if (C.message === messageAvant) etat('info', 'Pré-écoute : préparation des sous-titres…');
         return;
       }
       pre.arreter();
@@ -1357,16 +1377,27 @@
   function peutDemarrerSeul(v) {
     return C.pret && C.mode === 'arret' && !C.eteint && v && v === C.video && !v.paused && demarrageAuto(v) && (ecouteGratuitePossible || cleGroq || cleOS || !!C.fichier);
   }
-  document.addEventListener('playing', (e) => {
+  function surLecture(e) {
     if (!(e.target instanceof HTMLVideoElement)) return;
     const v = surVideo();
     if (v === e.target && peutDemarrerSeul(v)) demarrer();
     if (C.live && C.live.video === e.target) C.live.reprendre();
     if (C.secours && C.secours.video === e.target) C.secours.reprendre();
     rapporter();
-  }, true);
+  }
   // Un aperçu muet dont on remet le son : c'est le moment de s'allumer
-  document.addEventListener('volumechange', (e) => { if (e.target === C.video && peutDemarrerSeul(C.video)) demarrer(); }, true);
+  function surVolume(e) { if (e.target === C.video && peutDemarrerSeul(C.video)) demarrer(); }
+  function surPause(e) { if (e.target === C.video) rapporter(); }
+  function surChiffrement(e) {
+    if (e.target === C.video && (C.mode === 'gratuit' || C.mode === 'precis')) {
+      arreterLive(); arreterPre(); C.mode = 'arret';
+      etat('alerte', 'Vidéo protégée : l’IA ne peut pas l’écouter. Utilise les sous-titres du site, ou un fichier.');
+    }
+  }
+  const ECOUTEURS_VIDEO = { playing: surLecture, volumechange: surVolume, pause: surPause, encrypted: surChiffrement };
+  for (const [type, f] of Object.entries(ECOUTEURS_VIDEO)) document.addEventListener(type, f, true);
+  // Une page sans vidéo visible peut en cacher une dans une ombre : on y regarde de temps en temps
+  setInterval(() => { if (!C.video && !document.getElementsByTagName('video').length) surVideo(true); }, 2000);
   // La souris bouge sur la vidéo : ses commandes apparaissent, le texte monte au-dessus
   document.addEventListener('mousemove', (e) => {
     if (!C.video || C.mode === 'arret') return;
@@ -1380,19 +1411,35 @@
     oublierLangueEntendue();
     if (C.live && C.mode === 'gratuit' && reglages.langueFilm === 'auto' && langueDuFilm() !== C.live.de) lancerEcouteGratuite();
   }, 2000);
-  document.addEventListener('pause', (e) => { if (e.target === C.video) rapporter(); }, true);
-  document.addEventListener('encrypted', (e) => {
-    if (e.target === C.video && (C.mode === 'gratuit' || C.mode === 'precis')) {
-      arreterLive(); arreterPre(); C.mode = 'arret';
-      etat('alerte', 'Vidéo protégée : l’IA ne peut pas l’écouter. Utilise les sous-titres du site, ou un fichier.');
-    }
-  }, true);
   let observationPrevue = false;
   new MutationObserver(() => {
     if (observationPrevue) return;
     observationPrevue = true;
     setTimeout(() => { observationPrevue = false; if (C.video || document.getElementsByTagName('video').length) surVideo(); }, 900);
   }).observe(document.documentElement, { childList: true, subtree: true });
+
+  // ---------- Diagnostic (revue du 27 nov.) ----------
+  // Ce qu'il faut pour comprendre un échec sur un vrai site, et rien de ce que la personne regarde : ni texte des
+  // sous-titres, ni nom de fichier, ni adresse ou titre de la page, ni messages (ils peuvent citer un titre), ni clés.
+  // Seul le nom du site est gardé (il faut savoir lequel essayer).
+  function diagnostic() {
+    const v = C.video, f = C.fichier, r = C.recherche;
+    const nav = /Firefox\/(\d+)/.exec(navigator.userAgent) || /Edg\/(\d+)/.exec(navigator.userAgent) || /Chrome\/(\d+)/.exec(navigator.userAgent);
+    return {
+      replique: STP.version, navigateur: nav ? nav[0].split('/')[0] + ' ' + nav[1] : 'inconnu', site, cadre: enCadre,
+      video: v ? { duree: isFinite(v.duration) ? Math.round(v.duration) : String(v.duration), temps: Math.round(v.currentTime), lecture: !v.paused, muette: v.muted, protegee: !!v.mediaKeys, mse: /^blob:/.test(v.currentSrc || '') } : null,
+      mode: C.mode, ton: C.ton, pret: C.pret,
+      reglages: { langueSous: reglages.langueSous, langueFilm: reglages.langueFilm, source: reglages.source, moteur: reglages.moteur, deuxLangues: !!reglages.deuxLangues, actif: reglages.actif, auto: autoGlobal },
+      cles: { groq: cleGroq, opensubtitles: cleOS },
+      ecoute: { gratuitePossible: ecouteGratuitePossible, locale: reconnaissanceLocale, languesFirefox, live: !!C.live, secours: !!C.secours },
+      langueFilm: langueDuFilm(), langueEntendue: C.langueEntendue, votes: { ...C.votesLangue },
+      fichier: f ? { repliques: f.repliques.taille, echelle: f.echelle || 1, decalage: +reglages.decalage || 0, trouve: !!f.trouve, souvenir: !!f.souvenir, memorise: !!f.memorise } : null,
+      recalage: C.recalage ? C.recalage.debogage() : null,
+      recherche: r ? { etat: r.etat, essais: r.essais, annee: !!r.titre.annee, episode: !!r.titre.saison } : null,
+      preEcoute: C.pre ? (({ bonjour, pcmRecu, enVol, journal, fiches, avance, couverts }) => ({ bonjour, pcmRecu, enVol, journal, fiches: fiches.map((x) => ({ mime: x.mime, etat: x.etat, codec: x.codec })), avance, couverts: couverts.length }))(C.pre.debogage()) : null,
+      ia: { repliques: C.ia.taille },
+    };
+  }
 
   // ---------- Messages du panneau (et des tests) ----------
   try {
@@ -1437,6 +1484,10 @@
           C.eteint = true;
           arreter();
           repondre(etatPublic());
+          return;
+        case 'diagnostic':   // « Copier le diagnostic » (panneau) : sans texte, sans nom de fichier, sans adresse ni titre
+          if (!C.video) return;
+          repondre(diagnostic());
           return;
         case 'debogage':
           if (!C.video) return;

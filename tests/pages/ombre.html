@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Lecteur dans une ombre (comme Internet Archive)</title>
+<style>body{margin:0;background:#111;display:grid;place-items:center;min-height:100vh}</style>
+</head>
+<body>
+<!-- Le lecteur d'Internet Archive (vu le 27 nov.) met sa vidéo dans un composant à « ombre » (shadow DOM) :
+     document.querySelectorAll('video') ne la voit pas, et ses événements ne sortent pas de l'ombre.
+     ?son=1 : avec le son ; ?auto=1 : la vidéo démarre seule ; ?tard=ms : la vidéo n'arrive qu'après ce délai
+     (comme Internet Archive, qui la crée au clic sur l'image). -->
+<lecteur-ombre></lecteur-ombre>
+<script>
+customElements.define('lecteur-ombre', class extends HTMLElement {
+  connectedCallback() {
+    const q = new URLSearchParams(location.search), ombre = this.attachShadow({ mode: 'open' });
+    const v = document.createElement('video');
+    v.src = q.get('src') || '/medias/film.webm';
+    v.width = 720; v.height = 405; v.controls = true; v.playsInline = true;
+    v.muted = !q.has('son');
+    if (q.has('auto')) v.autoplay = true;
+    if (q.has('tard')) setTimeout(() => ombre.append(v), +q.get('tard')); else ombre.append(v);
+  }
+});
+</script>
+</body>
+</html>
