@@ -32,7 +32,7 @@ export function jeton(cle, secret, maintenant = Math.floor(Date.now() / 1000)) {
 export function lireCles(fichier = join(homedir(), '.replique', 'amo.json')) {
   if (process.env.AMO_JWT_ISSUER && process.env.AMO_JWT_SECRET) return { cle: process.env.AMO_JWT_ISSUER.trim(), secret: process.env.AMO_JWT_SECRET.trim() };
   if (!existsSync(fichier)) return null;
-  const j = JSON.parse(readFileSync(fichier, 'utf8'));
+  const j = JSON.parse(readFileSync(fichier, 'utf8').replace(/^﻿/, ''));   // Bloc-notes et PowerShell 5 ajoutent un BOM
   return j.cle && j.secret ? { cle: String(j.cle).trim(), secret: String(j.secret).trim() } : null;
 }
 
