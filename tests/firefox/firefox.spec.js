@@ -2,7 +2,8 @@
 // Edition (piloté par WebDriver BiDi, voir bidi.mjs), avec les mêmes pages et la même fausse API de Groq que pour Chrome.
 // Lancer : npm run test:firefox (Firefox Developer Edition doit être installé ; variable FIREFOX pour un autre chemin).
 import { test, expect } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lancerFirefox, UUID } from './bidi.mjs';
@@ -13,7 +14,8 @@ const SRT = readFileSync(join(RACINE, 'tests', 'medias', 'film.srt'), 'utf8');
 const BASE = 'http://127.0.0.1:4791';
 const FAUSSE_API = BASE + '/groq/openai/v1';
 let XPI;
-test.beforeAll(() => { XPI = fabriquerPaquet().firefox.chemin; });
+// Fabriqué hors de dist/ : là vit le .xpi signé par Mozilla, qu'un test ne doit jamais écraser (vu le 27 nov.)
+test.beforeAll(() => { XPI = fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-ff-'))).firefox.chemin; });
 
 // Fichier en retard de 2,4 s (même transformation que dans les tests de Chrome)
 const enRetard = SRT.trim().split(/\r?\n\r?\n/).map((bloc, i) => {

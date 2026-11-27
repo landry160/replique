@@ -125,7 +125,7 @@ METTRE À JOUR
 const TABLE = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc32 = (buf) => { let c = 0xFFFFFFFF; for (const b of buf) c = TABLE[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
 const DATE_DOS = ((2026 - 1980) << 9) | (11 << 5) | 24, HEURE_DOS = 0;
-function zip(entrees) {
+export function zip(entrees) {
   const locaux = [], centraux = [];
   let decalage = 0;
   for (const { nom, donnees } of entrees) {
@@ -158,19 +158,20 @@ function fichiers(dossier) {
 }
 const texte = (s) => Buffer.from(s.replace(/\r?\n/g, '\r\n'), 'utf8');
 
-function paquet(nomFichier, entrees) {
-  mkdirSync(join(RACINE, 'dist'), { recursive: true });
-  const chemin = join(RACINE, 'dist', nomFichier);
+function paquet(dossier, nomFichier, entrees) {
+  mkdirSync(dossier, { recursive: true });
+  const chemin = join(dossier, nomFichier);
   writeFileSync(chemin, zip(entrees));
   return { chemin, fichiers: entrees.map((e) => e.nom) };
 }
 
-export function fabriquerPaquet() {
+// dossier : dist/ par défaut ; les tests fabriquent ailleurs (sinon ils écraseraient le .xpi signé par Mozilla rangé dans dist/)
+export function fabriquerPaquet(dossier = join(RACINE, 'dist')) {
   const manifeste = JSON.parse(readFileSync(join(EXTENSION, 'manifest.json'), 'utf8'));
   const version = manifeste.version;
   const source = fichiers(EXTENSION).map((p) => ({ nom: relative(EXTENSION, p).split(sep).join('/'), donnees: readFileSync(p) }));
-  const chrome = paquet(`replique-${version}-chrome-edge.zip`, [...source, { nom: 'LISEZ-MOI.txt', donnees: texte(LISEZ_MOI_CHROME(version)) }]);
-  const firefox = paquet(`replique-${version}-firefox.xpi`, [
+  const chrome = paquet(dossier, `replique-${version}-chrome-edge.zip`, [...source, { nom: 'LISEZ-MOI.txt', donnees: texte(LISEZ_MOI_CHROME(version)) }]);
+  const firefox = paquet(dossier, `replique-${version}-firefox.xpi`, [
     ...source.map((e) => (e.nom === 'manifest.json' ? { nom: e.nom, donnees: Buffer.from(JSON.stringify(manifesteFirefox(manifeste), null, 2) + '\n', 'utf8') } : e)),
     { nom: 'LISEZ-MOI.txt', donnees: texte(LISEZ_MOI_FIREFOX(version)) },
   ]);

@@ -10,7 +10,8 @@
     "test": "playwright test --project=extension",
     "preuves": "playwright test --project=chrome",
     "paquet": "node outils/paquet.mjs",
-    "test:firefox": "playwright test --project=firefox"
+    "test:firefox": "playwright test --project=firefox",
+    "signer": "node outils/signer.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",

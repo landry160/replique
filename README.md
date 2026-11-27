@@ -60,6 +60,12 @@ Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne,
 
 C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
 
+### Faire signer le paquet Firefox (sans passer par le site de Mozilla)
+
+`npm run signer` fabrique les paquets, envoie le `.xpi` à Mozilla en « non listé » (il n'apparaît sur aucune boutique), attend la signature, télécharge le fichier signé et vérifie qu'il contient exactement notre paquet (signature présente, mêmes fichiers, même manifeste). Le non signé est gardé à côté (`-non-signe.xpi`). `npm run signer -- --publier` l'ajoute en plus à la version GitHub `v<version>`.
+
+Il faut, une seule fois, des clés d'API de Mozilla (https://addons.mozilla.org/developers/addon/api/key/), rangées **hors du dépôt** dans `%USERPROFILE%\.replique\amo.json` : `{ "cle": "user:…", "secret": "…" }` (ou les variables `AMO_JWT_ISSUER` et `AMO_JWT_SECRET`). Elles ne sont jamais affichées ni commitées. Mozilla refuse d'envoyer deux fois le même numéro de version.
+
 ### Dans Firefox
 
 Même code, même allure, mêmes raccourcis. Deux différences, dites dans le panneau :
@@ -105,7 +111,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 
 **Dans le vrai Firefox Developer Edition 162** (`npm run test:firefox`, 9 tests) : le paquet `.xpi` s'installe ; un fichier `.srt` s'affiche au bon moment, style Signature et police Inter ; un fichier en retard se recale tout seul, avant la première réplique (pré-écoute) et pendant la lecture (vidéo simple) ; avec une clé Groq, la pré-écoute prépare les sous-titres avant la voix ; sans clé ni fichier, rien ne s'allume pour rien et le panneau propose la clé ; lecteur intégré d'un autre site : bon site retenu, raccourci transmis jusqu'au cadre ; avec une clé OpenSubtitles, le fichier d'un film est trouvé tout seul et recalé.
 
-**L'extension elle-même** (`npm test`, 76 tests, Chromium de Playwright avec une fausse API de Groq) :
+**L'extension elle-même** (`npm test`, 82 tests, Chromium de Playwright avec une fausse API de Groq) :
 - s'allume toute seule sur une vidéo qui joue avec le son ; pas sur un aperçu muet (sauf s'il retrouve le son) ; jamais sur un site éteint par la personne, ni quand le réglage général est coupé ; langue du film reconnue d'après le titre ;
 - fichier `.srt` au bon moment (à la milliseconde), décalage, texte posé en bas de la vidéo et qui monte au-dessus des commandes ;
 - style Signature par défaut : une seule plaque pour les deux lignes, liseré cuivré, police Inter bien chargée par la page ; « Sur fond » aux lignes collées ; « Contour » ;
@@ -143,10 +149,11 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 ```bash
 npm install          # Playwright 1.56.1 et hls.js (tests seulement : l'extension n'a aucune dépendance)
 npm run medias       # fabrique les vidéos de test (voix de synthèse Windows + ffmpeg) dans tests/medias
-npm test             # 76 tests de l'extension (Chromium)
+npm test             # 82 tests de l'extension (Chromium)
 npm run test:firefox # 9 tests dans le vrai Firefox Developer Edition (piloté par WebDriver BiDi)
 npm run preuves      # 3 preuves dans le vrai Google Chrome
 npm run paquet       # les deux paquets à télécharger : -chrome-edge.zip et -firefox.xpi (avec LISEZ-MOI.txt)
+npm run signer       # fait signer le .xpi par Mozilla (clés d'API hors du dépôt) ; -- --publier : l'ajoute à la version GitHub
 npm run serveur      # serveur de test à la main : http://127.0.0.1:4791/pages/hls.html
 ```
 

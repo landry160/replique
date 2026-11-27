@@ -1,0 +1,66 @@
+// Demande du 27 nov. : « ne plus passer par moi pour la signature ». outils/signer.mjs fait signer le .xpi par Mozilla
+// (non listé) avec les clés d'API de Landry, puis vérifie que le fichier rendu est bien notre paquet.
+// Faux addons.mozilla.org : tests/serveur.mjs (jeton JWT vérifié comme le vrai). Aucun navigateur ici.
+import { test, expect } from '@playwright/test';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fabriquerPaquet, zip } from '../../outils/paquet.mjs';
+import { signer, verifierSignature, jeton, lireZip } from '../../outils/signer.mjs';
+import { SERVEUR, journalApi } from './fixture.js';
+
+const API = SERVEUR + '/amo/api/v5';
+const CLES = { cle: 'user:1:1', secret: 'secret-test' };
+const regler = (o) => fetch(SERVEUR + '/__amo', { method: 'POST', body: JSON.stringify(o) });
+const xpiNeuf = () => fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-signer-'))).firefox.chemin;   // jamais dans dist/
+const appels = async () => (await journalApi()).filter((j) => j.type.startsWith('amo-'));
+const signerTest = (xpi, cles = CLES) => signer({ xpi, cles, api: API, attente: 30, journal: () => {} });
+
+test('Signature Mozilla : envoyé non listé, validé, signé, téléchargé, et vérifié identique à notre paquet', async () => {
+  await journalApi(true); await regler({});
+  const xpi = xpiNeuf();
+  const signe = await signerTest(xpi);
+  expect(Object.keys(lireZip(signe))).toContain('META-INF/mozilla.rsa');
+  expect(verifierSignature(readFileSync(xpi), signe)).toEqual([]);   // manifeste réécrit par « Mozilla » : même contenu
+  const j = await appels();
+  expect(j.map((x) => x.type)).toEqual(['amo-envoi', 'amo-validation', 'amo-version', 'amo-telechargement']);
+  expect(j[0]).toEqual({ type: 'amo-envoi', quand: j[0].quand, canal: 'unlisted', taille: readFileSync(xpi).length });
+  expect(j[2]).toEqual({ type: 'amo-version', quand: j[2].quand, guid: 'replique@landrytchouela.com', envoi: 'envoi-1' });
+});
+
+test('Signature Mozilla : paquet refusé à la validation (version déjà envoyée) : le message de Mozilla est dit, rien d’autre n’est fait', async () => {
+  await journalApi(true); await regler({ rejet: true });
+  await expect(signerTest(xpiNeuf())).rejects.toThrow('Mozilla refuse le paquet :\n- Version 0.7.3 already exists.');
+  expect((await appels()).map((x) => x.type)).toEqual(['amo-envoi', 'amo-validation']);
+});
+
+test('Signature Mozilla : mauvaises clés : refus clair, dès l’envoi', async () => {
+  await journalApi(true); await regler({});
+  await expect(signerTest(xpiNeuf(), { cle: 'user:1:1', secret: 'mauvais-secret' })).rejects.toThrow(/^Envoi : Mozilla a répondu 401 \(clés refusées \? vérifie le fichier de clés\)/);
+  expect((await appels()).map((x) => x.type)).toEqual(['amo-refuse']);
+});
+
+test('Signature Mozilla : version refusée après coup : erreur claire, rien n’est téléchargé', async () => {
+  await journalApi(true); await regler({ refus: true });
+  await expect(signerTest(xpiNeuf())).rejects.toThrow('Mozilla a refusé cette version (statut « disabled »)');
+  expect((await appels()).map((x) => x.type)).not.toContain('amo-telechargement');
+});
+
+test('Vérification du fichier signé : un fichier changé, ou une signature absente, sont repérés', () => {
+  const xpi = readFileSync(xpiNeuf()), entrees = lireZip(xpi);
+  const avec = (changer) => zip(Object.entries(changer({ ...entrees })).map(([nom, donnees]) => ({ nom, donnees })));
+  const signature = { 'META-INF/manifest.mf': Buffer.from('x'), 'META-INF/mozilla.rsa': Buffer.from('x') };
+  expect(verifierSignature(xpi, avec((e) => ({ ...e, ...signature })))).toEqual([]);   // témoin : intact, signé
+  expect(verifierSignature(xpi, avec((e) => ({ ...e, ...signature, 'contenu.js': Buffer.from('// autre code') })))).toEqual(['différent : contenu.js']);
+  expect(verifierSignature(xpi, avec((e) => ({ ...e, ...signature, 'espion.js': Buffer.from('') })))).toEqual(['en trop : espion.js']);
+  expect(verifierSignature(xpi, avec((e) => e))).toEqual(['pas de signature de Mozilla (META-INF)']);
+});
+
+test('Jeton de Mozilla : HS256, émis par la clé, valable 60 s, un nonce neuf à chaque fois', () => {
+  const [a, b] = [jeton('user:1:1', 's', 1000), jeton('user:1:1', 's', 1000)];
+  const lire = (t) => t.split('.').slice(0, 2).map((x) => JSON.parse(Buffer.from(x, 'base64url')));
+  const [tete, corps] = lire(a);
+  expect(tete).toEqual({ alg: 'HS256', typ: 'JWT' });
+  expect({ iss: corps.iss, iat: corps.iat, exp: corps.exp }).toEqual({ iss: 'user:1:1', iat: 1000, exp: 1060 });
+  expect(lire(b)[1].jti).not.toBe(corps.jti);
+});

@@ -4,6 +4,9 @@ import http from 'node:http';
 import { createReadStream, statSync, existsSync } from 'node:fs';
 import { join, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHmac } from 'node:crypto';
+import { zip } from '../outils/paquet.mjs';
+import { lireZip } from '../outils/signer.mjs';
 
 const ici = dirname(fileURLToPath(import.meta.url));
 const racine = join(ici, '..');
@@ -187,6 +190,59 @@ async function fauxOpenSubtitles(req, res, url, chemin) {
   json(res, 404, { message: 'introuvable' });
 }
 
+// Faux addons.mozilla.org (API v5, signature « non listée ») pour outils/signer.mjs. Comme le vrai : chaque appel
+// porte un jeton JWT HS256 (clé « user:1:1 », secret « secret-test », 5 min au plus), sinon 401. POST /__amo règle
+// le scénario : { rejet: true } (validation refusée), { refus: true } (version refusée après coup).
+let amo = { rejet: false, refus: false, envois: {} };
+function jwtValide(req) {
+  const m = /^JWT ([\w-]+)\.([\w-]+)\.([\w-]+)$/.exec(req.headers.authorization || '');
+  if (!m) return false;
+  const attendue = createHmac('sha256', 'secret-test').update(m[1] + '.' + m[2]).digest('base64url');
+  try {
+    const tete = JSON.parse(Buffer.from(m[1], 'base64url')), corps = JSON.parse(Buffer.from(m[2], 'base64url'));
+    return m[3] === attendue && tete.alg === 'HS256' && corps.iss === 'user:1:1' && corps.jti && corps.exp - corps.iat <= 300 && corps.exp >= Date.now() / 1000;
+  } catch (e) { return false; }
+}
+async function fauxMozilla(req, res, chemin) {
+  if (!jwtValide(req)) { journal.push({ type: 'amo-refuse', chemin }); json(res, 401, { detail: 'Incorrect authentication credentials.' }); return; }
+  const base = '/amo/api/v5';
+  if (chemin === base + '/addons/upload/' && req.method === 'POST') {
+    const champs = lireMultipart(await lireCorps(req), req.headers['content-type']);
+    const uuid = 'envoi-' + (Object.keys(amo.envois).length + 1);
+    amo.envois[uuid] = champs.upload;
+    journal.push({ type: 'amo-envoi', canal: champs.channel, taille: champs.upload ? champs.upload.length : 0 });
+    json(res, 201, { uuid, channel: champs.channel, processed: false, submitted: false, valid: false, validation: null });
+    return;
+  }
+  const u = new RegExp('^' + base + '/addons/upload/([\\w-]+)/$').exec(chemin);
+  if (u && req.method === 'GET') {
+    journal.push({ type: 'amo-validation' });
+    json(res, 200, { uuid: u[1], processed: true, valid: !amo.rejet, validation: { messages: amo.rejet ? [{ type: 'error', message: 'Version 0.7.3 already exists.' }] : [] } });
+    return;
+  }
+  const v = new RegExp('^' + base + '/addons/addon/([^/]+)/versions/(?:(\\d+)/)?$').exec(chemin);
+  if (v && req.method === 'POST' && !v[2]) {
+    const corps = JSON.parse((await lireCorps(req)).toString() || '{}');
+    journal.push({ type: 'amo-version', guid: decodeURIComponent(v[1]), envoi: corps.upload });
+    json(res, 201, { id: 77, version: '0.0.0', file: { status: 'unreviewed', url: null } });
+    return;
+  }
+  if (v && req.method === 'GET' && v[2]) {
+    json(res, 200, { id: 77, file: amo.refus ? { status: 'disabled', url: null } : { status: 'public', url: 'http://127.0.0.1:' + PORT + '/amo/fichier/77.xpi' } });
+    return;
+  }
+  if (chemin === '/amo/fichier/77.xpi') {
+    // Comme Mozilla : le paquet envoyé, plus ses fichiers de signature, et le manifeste réécrit (accents échappés)
+    const entrees = lireZip(Object.values(amo.envois).pop());
+    const fichiers = Object.entries(entrees).map(([nom, donnees]) => ({ nom, donnees: nom === 'manifest.json' ? Buffer.from(JSON.stringify(JSON.parse(donnees)).replace(/[\u0080-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))) : donnees }));
+    for (const nom of ['META-INF/cose.manifest', 'META-INF/cose.sig', 'META-INF/manifest.mf', 'META-INF/mozilla.sf', 'META-INF/mozilla.rsa']) fichiers.push({ nom, donnees: Buffer.from('fausse signature') });
+    journal.push({ type: 'amo-telechargement' });
+    res.writeHead(200, { 'Content-Type': 'application/x-xpinstall' }).end(zip(fichiers));
+    return;
+  }
+  json(res, 404, { detail: 'Not found.' });
+}
+
 export function demarrer(port = PORT) {
   const serveur = http.createServer(async (req, res) => {
     try {
@@ -197,6 +253,8 @@ export function demarrer(port = PORT) {
       if (/^\/groq(-nn|-en|-lent|-limite)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
       if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
+      if (chemin === '/__amo' && req.method === 'POST') { amo = { rejet: false, refus: false, envois: {}, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
+      if (chemin.startsWith('/amo/')) { await fauxMozilla(req, res, chemin); return; }
       // Le lecteur de test, servi avec les règles d'écriture strictes de YouTube (Trusted Types)
       if (chemin === '/pages/video-tt.html') { servirFichier(req, res, join(ici, 'pages', 'video.html'), { 'Content-Security-Policy': "require-trusted-types-for 'script'" }); return; }
       if (FICHIERS[chemin]) { servirFichier(req, res, FICHIERS[chemin]); return; }

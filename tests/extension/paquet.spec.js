@@ -10,7 +10,7 @@ import { fabriquerPaquet, manifesteFirefox } from '../../outils/paquet.mjs';
 import { SRT, SERVEUR, RACINE } from './fixture.js';
 
 test('Paquet à télécharger : un ZIP qui se dézippe, s’installe dans Chrome et affiche des sous-titres', async () => {
-  const { chemin, version, fichiers } = fabriquerPaquet();
+  const { chemin, version, fichiers } = fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-paquet-')));   // hors de dist/ (le .xpi signé y vit)
   const attendue = JSON.parse(readFileSync(join(RACINE, 'package.json'), 'utf8')).version;
   expect(version).toBe(attendue);
   expect(chemin).toMatch(new RegExp(`replique-${attendue.replace(/\./g, '\\.')}-chrome-edge\\.zip$`));
@@ -75,7 +75,7 @@ test('Paquet Firefox : le même code, avec le manifeste que Firefox attend', () 
   expect(f.content_scripts).toEqual(chrome.content_scripts);              // mêmes scripts, MAIN world compris (Firefox 140+)
   expect(f.commands).toEqual(chrome.commands);
   expect(chrome.background).toEqual({ service_worker: 'fond.js' });      // le manifeste de Chrome, lui, n'a pas bougé
-  const { firefox } = fabriquerPaquet();
+  const { firefox } = fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-paquet-')));
   expect(firefox.chemin).toMatch(/-firefox.xpi$/);
   expect(firefox.fichiers).toContain('LISEZ-MOI.txt');
 });
