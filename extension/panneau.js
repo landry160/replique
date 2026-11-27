@@ -127,12 +127,15 @@
     $('#bloc-langues-ff').hidden = fichier || !manquantes.length;
     $('#note-moteur').textContent = sansEcoute
       ? (manquantes.length
-        ? 'Firefox n’a pas encore les langues de sa reconnaissance vocale : télécharge-les ci-dessous, ou l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.'
+        ? 'Firefox écoute gratuitement une fois ses langues téléchargées. Un fichier .srt marche aussi.'
         : 'Ce navigateur n’a pas encore de reconnaissance vocale : l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.')
       : NOTES_MOTEUR[reglages.moteur] || '';
     const nom = NOMS_LANGUES[langueEffective()] || langueEffective();
     $('#langue-film').textContent = 'Le film parle ' + nom + (cible.langueAuto !== false && reglages.langueFilm === 'auto' ? ', reconnu tout seul.' : '.');
-    $('#bloc-cle').hidden = fichier || !(montrerCle || ((reglages.moteur === 'precis' || sansEcoute) && !cle));
+    // Un choix à la fois (vu le 27 nov. dans Firefox : deux cartes, panneau trop haut et coupé) : quand les langues de
+    // Firefox sont à télécharger, la clé Groq attend derrière « Plutôt ma clé Groq »
+    $('#bloc-cle').hidden = fichier || !(montrerCle || ((reglages.moteur === 'precis' || sansEcoute) && !cle && !manquantes.length));
+    $('#plutot-cle').hidden = !!cle || montrerCle;
     // OpenSubtitles : le fichier trouvé tout seul, ou ce que la recherche a donné
     const trouve = cible.fichier && cible.fichier.trouve, rech = cible.recherche;
     const noteOs = cible.fichier && cible.fichier.souvenir ? 'Retrouvé (déjà vu) : ' + cible.fichier.nom + (RECALAGE[cible.fichier.recalage] || '')
@@ -350,6 +353,7 @@
     catch (e) { etatD.textContent = 'Copie impossible ici : ' + ((e && e.message) || e); }
   });
   $('#changer-cle-os').addEventListener('click', () => { montrerCleOs = true; rendre(); $('#cle-os').focus(); });
+  $('#plutot-cle').addEventListener('click', () => { montrerCle = true; rendre(); $('#cle').focus(); });
   $('#changer-cle').addEventListener('click', () => { montrerCle = true; if (reglages.source === 'fichier') reglages.source = 'ia'; rendre(); $('#cle').focus(); });
 
   $('#preparer-traduction').addEventListener('click', async () => {

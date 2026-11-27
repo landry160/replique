@@ -141,7 +141,25 @@ test('Firefox : sans clé ni fichier, rien ne s’allume pour rien ; le panneau 
       if (document.querySelector('#reglages').hidden) return null;
       return { moteur: document.querySelector('#choix-moteur').hidden, note: document.querySelector('#note-moteur').textContent, cle: !document.querySelector('#bloc-cle').hidden, langues: !document.querySelector('#bloc-langues-ff').hidden, titre: document.querySelector('h1').textContent };
     }), { message: 'panneau' });
-    expect(vue).toEqual({ moteur: true, note: 'Firefox n’a pas encore les langues de sa reconnaissance vocale : télécharge-les ci-dessous, ou l’IA écoute avec ta clé Groq gratuite. Un fichier .srt marche aussi.', cle: true, langues: true, titre: 'Réplique' });
+    // Un choix à la fois : les langues d'abord ; la clé Groq derrière « Plutôt ma clé Groq »
+    expect(vue).toEqual({ moteur: true, note: 'Firefox écoute gratuitement une fois ses langues téléchargées. Un fichier .srt marche aussi.', cle: false, langues: true, titre: 'Réplique' });
+    await ff.executer(panneau, () => { document.querySelector('#plutot-cle').click(); return true; });
+    expect(await ff.executer(panneau, () => !document.querySelector('#bloc-cle').hidden && document.activeElement.id)).toBe('cle');
+
+    // Vu le 27 nov. dans le vrai Firefox : panneau plus haut que permis, barre de défilement, contenu coupé à droite
+    // (« English », « Un fichier », « Enregistrer »). Firefox refuse de redimensionner une page d'extension : on pose
+    // dans la page la contrainte du panneau (600 px de haut au plus, qui défile), réglages fins ouverts.
+    const debord = await ff.executer(panneau, () => {
+      const html = document.documentElement, cs = getComputedStyle(html);
+      document.querySelector('#fins').open = true;
+      html.style.height = '600px'; html.style.overflowY = 'auto';
+      const largeur = html.clientWidth;   // sans la barre de défilement
+      const coupes = [...document.querySelectorAll('button, input, label, .carte, .seg')].filter((el) => el.offsetParent && el.getBoundingClientRect().right > largeur + 0.5)
+        .map((el) => (el.id || el.textContent.trim().slice(0, 20)) + ' ' + Math.round(el.getBoundingClientRect().right) + '>' + largeur);
+      return { largeurPanneau: cs.width, gouttiere: cs.scrollbarGutter, defile: html.scrollHeight > 600, horizontal: html.scrollWidth > largeur, coupes };
+    });
+    // La largeur du panneau est fixée, la place de la barre réservée ; il défile (témoin), et rien ne dépasse à droite
+    expect(debord).toEqual({ largeurPanneau: '344px', gouttiere: 'stable', defile: true, horizontal: false, coupes: [] });
   });
 });
 

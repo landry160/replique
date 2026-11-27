@@ -247,6 +247,18 @@ async function testerCleOS({ cle }) {
   return { ok: false, code: r.code, erreur: r.code === 'cle' ? 'Clé refusée par OpenSubtitles.' : r.code === 'reseau' ? 'OpenSubtitles est injoignable : vérifie ta connexion.' : 'OpenSubtitles ne répond pas (' + r.code + ').' };
 }
 
+// La police des sous-titres, en octets (base64) pour la page : voir chargerPolice dans contenu.js. Lue une fois.
+let policeEnCache = null;
+async function policeInter() {
+  if (!policeEnCache) {
+    const u8 = new Uint8Array(await (await fetch(chrome.runtime.getURL('polices/inter-latin.woff2'))).arrayBuffer());
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    policeEnCache = btoa(s);
+  }
+  return { b64: policeEnCache };
+}
+
 // Raccourcis clavier (chrome://extensions/shortcuts) : envoyés au cadre qui a la vidéo principale de l'onglet actif
 async function executerCommande(nom, onglet) {
   const tab = onglet && onglet.id >= 0 ? onglet : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
@@ -270,6 +282,7 @@ const TRAITEMENTS = {
   ponctuer,
   'traduire-local': traduireLocal,
   'tester-cle': testerCle,
+  'police?': policeInter,
   'chercher-st': (msg) => chercherSousTitres(msg),
   'telecharger-st': telechargerSousTitres,
   'tester-cle-os': testerCleOS,

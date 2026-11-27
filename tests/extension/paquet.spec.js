@@ -69,7 +69,9 @@ test('Paquet Firefox : le même code, avec le manifeste que Firefox attend', () 
   expect(f.permissions).toEqual(chrome.permissions.filter((x) => x !== 'offscreen'));
   expect(f.browser_specific_settings.gecko_android).toEqual({ strict_min_version: '142.0' });
   expect(f.browser_specific_settings.gecko).toEqual({ id: 'replique@landrytchouela.com', strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } });
-  expect(JSON.stringify(f.web_accessible_resources)).not.toContain('use_dynamic_url');
+  // Aucun fichier de l'extension visible des sites (la police passe par le service de fond, depuis le 27 nov.)
+  expect(chrome.web_accessible_resources).toBeUndefined();
+  expect(f.web_accessible_resources).toBeUndefined();
   expect(f.content_scripts).toEqual(chrome.content_scripts);              // mêmes scripts, MAIN world compris (Firefox 140+)
   expect(f.commands).toEqual(chrome.commands);
   expect(chrome.background).toEqual({ service_worker: 'fond.js' });      // le manifeste de Chrome, lui, n'a pas bougé

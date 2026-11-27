@@ -19,7 +19,7 @@ export function manifesteFirefox(m) {
   const f = JSON.parse(JSON.stringify(m));
   f.background = { scripts: [m.background.service_worker] };
   f.permissions = (f.permissions || []).filter((p) => p !== 'offscreen');
-  f.web_accessible_resources = (f.web_accessible_resources || []).map(({ use_dynamic_url, ...reste }) => reste);
+  if (f.web_accessible_resources) f.web_accessible_resources = f.web_accessible_resources.map(({ use_dynamic_url, ...reste }) => reste);
   delete f.minimum_chrome_version;
   // Déclaration de collecte exigée par Mozilla : quand l'IA écoute, le son de la vidéo (contenu du site) part chez Groq.
   // Firefox la montre à l'installation ; sans elle, pas de signature.

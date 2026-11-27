@@ -350,16 +350,20 @@
 
   // La police Inter de Verbe, ajoutée à la page pour les sous-titres (sinon la police du système prend le relais).
   // Le jeu « latin » suffit au français et à l'anglais (é, à, ç, œ, guillemets, tirets…).
+  // Ses octets viennent du service de fond, pas d'une adresse : le Chrome récent refusait de la charger dans une page
+  // YouTube depuis l'adresse de l'extension (« Unsafe attempt to load URL », vu le 27 nov. dans le vrai Chrome).
+  // Sans adresse, rien à refuser ; et aucun fichier de l'extension n'est visible des sites.
   let policePrete = false;
   function chargerPolice() {
     if (policePrete) return;
     policePrete = true;
-    try {
+    versFond({ type: 'police?' }).then((r) => {
+      if (!r || !r.b64) return;
       const plage = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD';
-      const f = new FontFace('STP Inter', 'url("' + chrome.runtime.getURL('polices/inter-latin.woff2') + '") format("woff2")', { weight: '400 900', unicodeRange: plage, display: 'swap' });
+      const f = new FontFace('STP Inter', STP.depuisBase64(r.b64).buffer, { weight: '400 900', unicodeRange: plage, display: 'swap' });
       document.fonts.add(f);
-      f.load().catch(() => { /* police refusée par le site : celle du système prend le relais */ });
-    } catch (e) { /* rien */ }
+      f.load().catch(() => { /* police refusée : celle du système prend le relais */ });
+    }).catch(() => { /* rien */ });
   }
 
   function assurerAffichage() {

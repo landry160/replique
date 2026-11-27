@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Réplique",
   "short_name": "Réplique",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Des sous-titres français ou anglais, calés sur la voix, sur n'importe quelle vidéo : depuis un fichier .srt ou .vtt, ou par l'IA qui écoute le film.",
   "minimum_chrome_version": "135",
   "icons": {
@@ -19,9 +19,6 @@
   "background": { "service_worker": "fond.js" },
   "permissions": ["storage", "offscreen", "scripting"],
   "host_permissions": ["<all_urls>"],
-  "web_accessible_resources": [
-    { "resources": ["polices/inter-latin.woff2"], "matches": ["<all_urls>"], "use_dynamic_url": true }
-  ],
   "commands": {
     "basculer": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Allumer ou éteindre les sous-titres" },
     "rejouer": { "suggested_key": { "default": "Alt+Shift+R" }, "description": "Revoir la dernière réplique" },

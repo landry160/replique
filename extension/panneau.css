@@ -41,9 +41,12 @@
   }
 }
 * { box-sizing: border-box; }
-html { background: var(--bg); }
+/* Largeur fixée sur html, place de la barre de défilement réservée, corps fluide : dans Firefox, un panneau plus
+   haut que la hauteur permise prenait une barre de défilement sur sa largeur, et le contenu sortait à droite
+   (vu le 27 nov. : « English », « Un fichier » et « Enregistrer » coupés). */
+html { background: var(--bg); width: 344px; overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; }
 body {
-  margin: 0; width: 330px; padding: 12px 14px 10px; color: var(--fg);
+  margin: 0; width: auto; min-width: 0; padding: 12px 14px 10px; color: var(--fg);
   background: radial-gradient(260px 200px at 0% 0%, var(--orb1), transparent 70%), radial-gradient(240px 220px at 100% 100%, var(--orb2), transparent 70%), var(--bg);
   font: 500 13px/1.45 var(--font); -webkit-font-smoothing: antialiased;
   display: grid; gap: 10px;
