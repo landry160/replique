@@ -147,19 +147,19 @@ test('Firefox : sans clé ni fichier, rien ne s’allume pour rien ; le panneau 
     expect(await ff.executer(panneau, () => !document.querySelector('#bloc-cle').hidden && document.activeElement.id)).toBe('cle');
 
     // Vu le 27 nov. dans le vrai Firefox : panneau plus haut que permis, barre de défilement, contenu coupé à droite
-    // (« English », « Un fichier », « Enregistrer »). Firefox refuse de redimensionner une page d'extension : on pose
-    // dans la page la contrainte du panneau (600 px de haut au plus, qui défile), réglages fins ouverts.
+    // (« English », « Un fichier », « Enregistrer ») ; puis, corrigé trop vite, panneau ouvert trop large avec une bande
+    // vide à droite (Firefox l'ouvre à la largeur « naturelle » du contenu). Le corps a donc une largeur fixe, au plus
+    // 600 px de haut (le maximum d'un panneau), et c'est lui qui défile. Réglages fins ouverts, il défile vraiment :
+    // rien ne dépasse à droite de sa zone utile.
     const debord = await ff.executer(panneau, () => {
-      const html = document.documentElement, cs = getComputedStyle(html);
+      const b = document.body, cs = getComputedStyle(b);
       document.querySelector('#fins').open = true;
-      html.style.height = '600px'; html.style.overflowY = 'auto';
-      const largeur = html.clientWidth;   // sans la barre de défilement
-      const coupes = [...document.querySelectorAll('button, input, label, .carte, .seg')].filter((el) => el.offsetParent && el.getBoundingClientRect().right > largeur + 0.5)
-        .map((el) => (el.id || el.textContent.trim().slice(0, 20)) + ' ' + Math.round(el.getBoundingClientRect().right) + '>' + largeur);
-      return { largeurPanneau: cs.width, gouttiere: cs.scrollbarGutter, defile: html.scrollHeight > 600, horizontal: html.scrollWidth > largeur, coupes };
+      const droite = b.getBoundingClientRect().left + b.clientWidth;   // sans la barre de défilement
+      const coupes = [...document.querySelectorAll('button, input, label, .carte, .seg')].filter((el) => el.offsetParent && el.getBoundingClientRect().right > droite + 0.5)
+        .map((el) => (el.id || el.textContent.trim().slice(0, 20)) + ' ' + Math.round(el.getBoundingClientRect().right) + '>' + Math.round(droite));
+      return { largeur: cs.width, hauteurMax: cs.maxHeight, defilement: cs.overflowY, gouttiere: cs.scrollbarGutter, defile: b.scrollHeight > b.clientHeight, horizontal: b.scrollWidth > b.clientWidth, coupes, hauteurCorps: b.getBoundingClientRect().height <= 600 };
     });
-    // La largeur du panneau est fixée, la place de la barre réservée ; il défile (témoin), et rien ne dépasse à droite
-    expect(debord).toEqual({ largeurPanneau: '344px', gouttiere: 'stable', defile: true, horizontal: false, coupes: [] });
+    expect(debord).toEqual({ largeur: '344px', hauteurMax: '600px', defilement: 'auto', gouttiere: 'stable', defile: true, horizontal: false, coupes: [], hauteurCorps: true });
   });
 });
 

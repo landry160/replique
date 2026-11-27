@@ -41,17 +41,23 @@
   }
 }
 * { box-sizing: border-box; }
-/* Largeur fixée sur html, place de la barre de défilement réservée, corps fluide : dans Firefox, un panneau plus
-   haut que la hauteur permise prenait une barre de défilement sur sa largeur, et le contenu sortait à droite
-   (vu le 27 nov. : « English », « Un fichier » et « Enregistrer » coupés). */
-html { background: var(--bg); width: 344px; overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; }
+/* Le panneau a une largeur fixe sur le CORPS (Firefox ouvre son panneau à la largeur « naturelle » du contenu : un
+   corps fluide l'ouvrait trop large, avec une bande vide à droite, vu le 27 nov.). Trop haut, c'est le corps qui
+   défile, avec la place de sa barre réservée : la page ne dépasse jamais 600 px (hauteur maximale d'un panneau), donc
+   pas de barre prise sur la largeur (avant : « English », « Un fichier », « Enregistrer » coupés). */
+html { background: var(--bg); overflow: hidden; }
 body {
-  margin: 0; width: auto; min-width: 0; padding: 12px 14px 10px; color: var(--fg);
+  margin: 0; width: 344px; max-height: 600px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin;
+  padding: 12px 6px 10px 14px; color: var(--fg);
   background: radial-gradient(260px 200px at 0% 0%, var(--orb1), transparent 70%), radial-gradient(240px 220px at 100% 100%, var(--orb2), transparent 70%), var(--bg);
   font: 500 13px/1.45 var(--font); -webkit-font-smoothing: antialiased;
   display: grid; gap: 10px;
 }
 [hidden] { display: none !important; }
+/* Toutes les colonnes du panneau peuvent rétrécir : sinon une grille s'élargit à son contenu le plus large et pousse tout
+   le panneau au-delà de sa largeur (mesuré dans Firefox le 27 nov. : tout à 331 px pour 324 utiles). */
+body, main, .bloc, .carte, .vide, .fins[open], .raccourcis, .raccourcis ul { grid-template-columns: minmax(0, 1fr); }
+main, details, fieldset { min-width: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 a { color: var(--text-accent); font-weight: 700; text-underline-offset: 3px; }
 
@@ -89,7 +95,7 @@ main { display: grid; gap: 10px; }
 .rangee legend, .etiquette { display: block; padding: 0; margin: 0 0 5px; font-size: 10px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 
 /* Choix segmentés : le choix actif prend le cuivre doux de Verbe */
-.seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
 .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .seg label { display: flex; align-items: center; justify-content: center; min-height: 32px; padding: 2px 6px; border-radius: 10px; font-weight: 700; color: var(--fg-2);
   cursor: pointer; text-align: center; border: 1px solid var(--line-2); background: var(--surface-strong); transition: background-color .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease); }
