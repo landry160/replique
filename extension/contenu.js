@@ -50,6 +50,9 @@
   const verificationEcoute = verifierEcoute();
 
   let reglages = { ...DEFAUTS };
+  // Lecteur intégré : le titre du cadre est celui du lecteur (souvent un nom de fichier, ou rien) ; celui de l'onglet
+  // dit le film et sa langue (« … VF »). Vu le 30 nov. : épisode en VF « reconnu » en anglais (langue du navigateur).
+  let titreOnglet = '';
   let cleGroq = false;
   let cleOS = false;          // clé OpenSubtitles : trouver le fichier d'un film tout seul
   let osDureeMin = 1200;      // on ne cherche que pour une vidéo longue (film, épisode) : 20 min
@@ -70,6 +73,7 @@
     await verificationEcoute;
     try {
       if (!siteConnu) { const r = await versFond({ type: 'site?' }); if (r && r.site) site = r.site; siteConnu = true; }
+      if (enCadre) { const r = await versFond({ type: 'titre?' }); titreOnglet = (r && r.titre) || ''; }
       const d = await chrome.storage.local.get(['sites', 'defauts', 'cleGroq', 'auto', 'cleOpenSubtitles', 'osDureeMin']);
       cleOS = !!String(d.cleOpenSubtitles || '').trim();
       if (+d.osDureeMin >= 0) osDureeMin = +d.osDureeMin;   // réglable pour les tests (vidéos courtes)
@@ -116,7 +120,10 @@
     if (reglages.langueFilm === 'fr' || reglages.langueFilm === 'en') return reglages.langueFilm;
     if (C.langueEntendue) return C.langueEntendue;
     const meta = (s) => { const m = document.querySelector(s); return m ? (m.getAttribute('content') || '') : ''; };
-    return STP.devinerLangue(document.title)
+    // « VF » sans « VOST » : doublé en français
+    const titres = (titreOnglet + ' ' + document.title).trim();
+    if (/\bVF[FQI]?\b/i.test(titres) && !/\bVOST/i.test(titres)) return 'fr';
+    return STP.devinerLangue(titreOnglet) || STP.devinerLangue(document.title)
       || STP.devinerLangue(meta('meta[property="og:title"]') + ' ' + meta('meta[name="description"]'))
       || (/^en/i.test(navigator.language || '') ? 'en' : 'fr');
   }
@@ -716,6 +723,7 @@
         return;
       }
       if (m.kind === 'data' || m.kind === 'abort') {
+        if (m.kind === 'data') this.journal.donnees = (this.journal.donnees || 0) + 1;   // pour le diagnostic : le lecteur envoie-t-il du son ?
         try { this.donnees(m); } catch (e) { this.journal.erreurs++; this.journal.derniere = String((e && e.message) || e).slice(0, 160); }
       }
     }
@@ -773,7 +781,7 @@
     }
     fragment(f, m) {
       const ech = STP.fmp4.lireFragment(octetsDe(m.bytes), f.info, m.offset || 0);
-      if (ech.length) f.decodeur.decoder(ech);
+      if (ech.length) f.decodeur.decoder(ech); else this.journal.fragmentsVides = (this.journal.fragmentsVides || 0) + 1;
     }
     pcm(t, sr, mono) {
       const g = STP.versGrille(t, sr, mono);

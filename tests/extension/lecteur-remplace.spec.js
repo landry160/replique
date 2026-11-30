@@ -82,3 +82,20 @@ test('Adieu perdu (cadre disparu sans prévenir) : le panneau l’oublie et comm
   expect(apres.reglages.actif).toBe(true);                                    // …le raccourci l'a allumé
   expect((await cadresDe(fond, onglet)).map((c) => c.cadreId)).not.toContain(777);
 });
+
+// Vu le 30 nov. : épisode en VF dans un lecteur intégré, « Le film parle anglais, reconnu tout seul ». Le cadre n'a
+// que le titre du lecteur ; la langue se devinait alors d'après celle du navigateur (anglais). Le titre de l'onglet
+// (« … VF ») le dit.
+test('Lecteur intégré : la langue du film se devine d’après le titre de l’onglet (« VF »), pas celui du lecteur', async ({ page, fond }) => {
+  await page.goto('/pages/cadre.html');
+  await page.evaluate(() => { document.title = 'Voltron Legendary Defender - Saison 4 en streaming VF'; const f = document.querySelector('iframe'); f.src = f.src + '&recharge=1'; });
+  await expect.poll(() => page.frames().some((f) => f.url().includes('recharge=1'))).toBe(true);
+  await page.frames().find((f) => f.url().includes('recharge=1')).waitForFunction(() => document.querySelector('video').readyState >= 1);
+  // Le cadre porte le titre du lecteur : un nom de fichier, rien de français
+  await page.frames().find((f) => f.url().includes('recharge=1')).evaluate(() => { document.title = 'Voltron.Legendary.Defender.S04E01.1080p.mp4'; });
+  const onglet = await ongletDe(fond, '/pages/cadre.html');
+  await expect.poll(async () => (await cadresDe(fond, onglet)).filter((c) => c.url.includes('recharge=1')).length).toBe(1);
+  const e = await envoyer(fond, onglet, { type: 'etat?' }, 'recharge=1');
+  expect(await page.evaluate(() => navigator.language)).toMatch(/^en/);   // témoin : le navigateur est en anglais
+  expect([e.langueFilm, e.langueAuto]).toEqual(['fr', true]);
+});
