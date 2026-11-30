@@ -2,7 +2,7 @@
 // puis la même bande son en WebM, en MP4 et en flux HLS (comme sur un site de streaming).
 // Résultat dans tests/medias (ignoré par git) : repliques.json donne l'heure exacte de chaque réplique.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -146,6 +146,28 @@ for (const [nom, video, audio, codecs] of [
   writeFileSync(join(d, 'master.m3u8'), '#EXTM3U\n#EXT-X-VERSION:7\n' +
     '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio/index.m3u8"\n' +
     '#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360,CODECS="vp09.00.10.08,opus",AUDIO="aud"\nvideo/index.m3u8\n', 'utf8');
+}
+
+// Flux .ts H.264 + AAC, comme celui du site de séries du 30 nov. (Video.js les convertit lui-même ; preuve
+// pre-ecoute-videojs, dans le vrai Chrome) : continu, et avec une rupture avant chaque morceau de 6 s (morceaux
+// datés de zéro : Video.js colle alors l'en-tête devant chacun). Durées de la liste : les vraies, 6 s (la durée
+// lue par ffprobe, un peu plus longue, faisait ranger les morceaux trop loin par le lecteur).
+{
+  const x264 = ['-c:v', 'libx264', '-profile:v', 'high', '-level', '3.1', '-g', '48', '-keyint_min', '48', '-sc_threshold', '0'];
+  const aac = ['-c:a', 'aac', '-b:a', '96k', '-ar', '44100'];
+  const d = join(sortie, 'hls-ts'); mkdirSync(d, { recursive: true });
+  ffmpeg(['-i', join(sortie, 'film.mp4'), ...x264, ...aac, '-f', 'hls', '-hls_time', '6', '-hls_playlist_type', 'vod',
+    '-hls_segment_type', 'mpegts', '-hls_segment_filename', 'seg%03d.ts', 'index.m3u8'], d);
+  const r = join(sortie, 'hls-ts-ruptures'); mkdirSync(r, { recursive: true });
+  ffmpeg(['-i', join(sortie, 'film.mp4'), ...x264, '-force_key_frames', 'expr:gte(t,n_forced*6)', ...aac,
+    '-f', 'segment', '-segment_time', '6', '-segment_format', 'mpegts', '-reset_timestamps', '1', 'seg%03d.ts'], r);
+  const n = readdirSync(r).filter((f) => /^seg\d+\.ts$/.test(f)).length, duree = piste.length / SR;
+  let liste = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n';
+  for (let i = 0; i < n; i++) {
+    if (i > 0) liste += '#EXT-X-DISCONTINUITY\n';
+    liste += '#EXTINF:' + (i < n - 1 ? 6 : duree - 6 * (n - 1)).toFixed(3) + ',\nseg' + String(i).padStart(3, '0') + '.ts\n';
+  }
+  writeFileSync(join(r, 'index.m3u8'), liste + '#EXT-X-ENDLIST\n', 'utf8');
 }
 
 rmSync(brut, { recursive: true, force: true });
