@@ -45,6 +45,9 @@ test('Allumée après que le lecteur a tout chargé (image et son mélangés) : 
   expect([...messages].filter((m) => /format|impossible/i.test(m))).toEqual([]);
   expect(messages).toContain('En attendant la suite du lecteur, l’IA écoute en direct.');
   expect(d.secours).toBe(true);
+  // Avec une clé Groq, ce relais passe par Whisper (demande du 30 nov.) : il a déjà envoyé le son joué
+  expect(d.direct).not.toBeNull();
+  expect(d.direct.journal.extraits).toBeGreaterThan(0);
 });
 
 test('Allumée en cours de lecture, image et son mélangés : la pré-écoute prend la suite que le lecteur charge', async ({ page, fond }) => {

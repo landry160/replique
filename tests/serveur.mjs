@@ -92,12 +92,16 @@ function zonesDeParole(wav) {
   if (!data) return { duree: 0, zones: [] };
   const n = Math.floor(data.length / 2), trame = Math.round(taux * 0.02), zones = [];
   let cours = null;
+  // Bords de l'extrait : la parole y est-elle coupée ? (dans les 60 premières ou dernières ms)
+  const bords = { debutParle: false, finParle: false };
   for (let i = 0; i + trame <= n; i += trame) {
     let e = 0; for (let j = i; j < i + trame; j++) { const v = data.readInt16LE(j * 2) / 32768; e += v * v; }
     const parle = 10 * Math.log10(e / trame + 1e-12) > -35, t = i / taux;
+    if (parle && i < 3 * trame) bords.debutParle = true;
+    if (parle && i + 4 * trame > n) bords.finParle = true;
     if (parle) { if (cours && t - cours.fin <= 0.35) cours.fin = t + 0.02; else { cours = { debut: t, fin: t + 0.02 }; zones.push(cours); } }
   }
-  return { duree: n / taux, zones: zones.filter(z => z.fin - z.debut >= 0.2) };
+  return { duree: n / taux, zones: zones.filter(z => z.fin - z.debut >= 0.2), ...bords };
 }
 
 function json(res, code, objet) {
@@ -107,7 +111,9 @@ function json(res, code, objet) {
 
 // /groq-nn/ : la même API, mais Whisper « entend » le premier extrait en norvégien (comme un passage de musique
 // mal reconnu), puis du français. Sert à vérifier qu'une langue mal entendue ne déclenche pas de traduction.
-let appelsNn = 0, appelsLents = 0;
+let appelsNn = 0, appelsLents = 0, appelsDesordre = 0;
+// /groq-desordre/ : chaque réplique dit de quel appel elle vient (« Morceau 2, réplique 1. ») et le premier appel répond
+// 5 s en retard : le deuxième revient avant lui (l'écoute directe doit quand même afficher dans l'ordre).
 // /groq-en/ : pareil, mais le premier extrait est « entendu » en anglais (l'intro musicale d'un film français).
 function langueEntendue(chemin, imposee) {
   if (imposee) return { fr: 'french', en: 'english' }[imposee] || imposee;
@@ -169,11 +175,14 @@ async function fausseApi(req, res, chemin) {
       res.writeHead(429, { 'Content-Type': 'application/json', 'retry-after': '7200' }).end(JSON.stringify({ error: { message: 'Rate limit reached for model whisper-large-v3-turbo: requests per day (RPD)' } }));
       return;
     }
-    const { duree, zones } = zonesDeParole(champs.file);
-    const segments = zones.map((z, i) => ({ id: i, seek: 0, start: +z.debut.toFixed(2), end: +z.fin.toFixed(2), text: ` Réplique entendue ${i + 1}.`, tokens: [], temperature: 0, avg_logprob: -0.2, compression_ratio: 1.1, no_speech_prob: 0.02 }));
-    const words = zones.flatMap((z, i) => { const d = (z.fin - z.debut) / 3; return ['Réplique', 'entendue', `${i + 1}.`].map((w, k) => ({ word: w, start: +(z.debut + k * d).toFixed(2), end: +(z.debut + (k + 1) * d).toFixed(2) })); });
+    const { duree, zones, debutParle, finParle } = zonesDeParole(champs.file);
+    const appel = chemin.startsWith('/groq-desordre/') ? ++appelsDesordre : 0;
+    const dire = (i) => (appel ? ['Morceau', `${appel},`, 'réplique', `${i + 1}.`] : ['Réplique', 'entendue', `${i + 1}.`]);
+    const segments = zones.map((z, i) => ({ id: i, seek: 0, start: +z.debut.toFixed(2), end: +z.fin.toFixed(2), text: ' ' + dire(i).join(' '), tokens: [], temperature: 0, avg_logprob: -0.2, compression_ratio: 1.1, no_speech_prob: 0.02 }));
+    const words = zones.flatMap((z, i) => { const m = dire(i), d = (z.fin - z.debut) / m.length; return m.map((w, k) => ({ word: w, start: +(z.debut + k * d).toFixed(2), end: +(z.debut + (k + 1) * d).toFixed(2) })); });
+    if (appel === 1) await new Promise((ok) => setTimeout(ok, 5000));
     const langue = langueEntendue(chemin, champs.language);
-    journal.push({ type: 'transcription', quand: Date.now(), duree: +duree.toFixed(2), zones: zones.length, modele: champs.model, langue: champs.language || null, entendue: langue });
+    journal.push({ type: 'transcription', quand: Date.now(), duree: +duree.toFixed(2), zones: zones.length, modele: champs.model, langue: champs.language || null, entendue: langue, debutParle, finParle, ...(appel ? { appel } : {}) });
     json(res, 200, { task: 'transcribe', language: langue, duration: duree, text: segments.map(s => s.text).join(''), segments, words });
     return;
   }
@@ -307,13 +316,23 @@ export function demarrer(port = PORT) {
       const url = new URL(req.url, 'http://x');
       const chemin = decodeURIComponent(url.pathname);
       if (chemin === '/__sante') { res.writeHead(200).end('ok'); return; }
-      if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; appelsLents = 0; groq = GROQ_DEFAUT(); } json(res, 200, copie); return; }
+      if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; appelsLents = 0; appelsDesordre = 0; groq = GROQ_DEFAUT(); } json(res, 200, copie); return; }
       if (chemin === '/__groq' && req.method === 'POST') { groq = { ...GROQ_DEFAUT(), ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
-      if (/^\/groq(-nn|-en|-intro-en|-lent|-limite)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
+      if (/^\/groq(-nn|-en|-intro-en|-lent|-limite|-desordre)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
       if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
       if (chemin === '/__amo' && req.method === 'POST') { amo = { rejet: false, refus: false, envois: {}, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/amo/')) { await fauxMozilla(req, res, chemin); return; }
+      // Faux GitHub (dépôt privé) : « dernière version » ne s'ouvre qu'avec la session (cookie) ; elle renvoie alors
+      // vers la page de la version. Sans session : introuvable, comme le vrai.
+      if (chemin === '/depot/releases/latest') {
+        const session = /(?:^|;\s*)session_depot=ok(?:;|$)/.test(req.headers.cookie || '');
+        journal.push({ type: 'versions', quand: Date.now(), session });
+        if (!session) { res.writeHead(404, { 'Content-Type': 'text/html' }).end('<h1>Not Found</h1>'); return; }
+        res.writeHead(302, { Location: '/depot/releases/tag/v' + (url.searchParams.get('v') || '9.9.9') }).end();
+        return;
+      }
+      if (chemin.startsWith('/depot/releases/tag/')) { res.writeHead(200, { 'Content-Type': 'text/html' }).end('<h1>Version</h1>'); return; }
       // Le lecteur de test, servi avec les règles d'écriture strictes de YouTube (Trusted Types)
       if (chemin === '/pages/video-tt.html') { servirFichier(req, res, join(ici, 'pages', 'video.html'), { 'Content-Security-Policy': "require-trusted-types-for 'script'" }); return; }
       if (FICHIERS[chemin]) { servirFichier(req, res, FICHIERS[chemin]); return; }

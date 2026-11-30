@@ -1,0 +1,175 @@
+// Demande du 30 nov. : « un secours aussi bon que le mode précis ». Quand Réplique ne peut pas préparer les sous-titres
+// d'avance, le relais passe par Whisper (le son que joue la vidéo, découpé aux pauses de la voix) : quelques secondes de
+// retard, mais des phrases justes et ponctuées. Ici : une vidéo simple (pas de lecteur à lire d'avance). La fausse API
+// de Groq repère les moments de parole de chaque morceau reçu et répond « Réplique entendue N. ».
+import { test, expect, FAUSSE_API, SERVEUR, ongletDe, envoyer, adressesDesCadres, reglerStockage, texteSousTitre, journalApi } from './fixture.js';
+
+const PRECIS = { actif: true, source: 'auto', moteur: 'precis', langueFilm: 'en', langueSous: 'en' };
+const MESSAGE_DIRECT = 'L’IA écoute en direct : les sous-titres suivent la voix de quelques secondes.';
+
+async function ouvrir(page, fond, adresse, api = FAUSSE_API) {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: api });
+  await page.goto(adresse);
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 2, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/video.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  return onglet;
+}
+const direct = async (fond, onglet) => (await envoyer(fond, onglet, { type: 'debogage' })).direct;
+
+test('Vidéo qu’on ne peut pas lire d’avance, mode précis : Whisper écoute en direct, phrases ponctuées, dans l’ordre, quelques secondes après la voix', async ({ page, fond }) => {
+  test.setTimeout(120_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film.webm&son=1');
+  const etat = await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  expect(etat.mode).toBe('precis');
+  expect(etat.message).toBe(MESSAGE_DIRECT);
+  await page.evaluate(() => document.querySelector('video').play());
+  // À l'écran : la réplique de Whisper (pas un texte du navigateur), pendant la lecture
+  await expect.poll(() => texteSousTitre(page), { timeout: 30_000, intervals: [200] }).toMatch(/^Réplique entendue \d+\.$/);
+  await expect.poll(async () => { const x = await direct(fond, onglet); return x ? x.journal.affichees : 0; }, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(6);
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  expect(d.mode).toBe('precis');
+  expect(d.pre).toBeNull();      // pas de pré-écoute ici : le relais tient sa place
+  expect(d.repliques).toEqual([]);
+  const j = d.direct.journal;
+  expect(j.erreurs).toBe(0);
+  // Quelques secondes de retard : la première réplique d'un morceau paraît après avoir été dite, jamais 10 s plus tard
+  expect(j.retard).toBeGreaterThan(0);
+  expect(j.retard).toBeLessThan(10);
+  // Ce que Groq a reçu : des morceaux de 1,5 à 8 s coupés aux pauses (jamais une phrase coupée en deux : chaque
+  // morceau contient des répliques entières), dans la langue du film, à un rythme sous la limite gratuite
+  const extraits = (await journalApi()).filter((x) => x.type === 'transcription');
+  console.log('Morceaux envoyés :', extraits.map((x) => x.duree + ' s').join(', '), '· retard', j.retard, 's');
+  expect(extraits.length).toBeGreaterThanOrEqual(3);
+  for (const x of extraits) {
+    expect(x.duree).toBeGreaterThanOrEqual(1.4);
+    expect(x.duree).toBeLessThanOrEqual(8.05);
+    expect(x.langue).toBe('en');
+  }
+  const minutes = d.temps / 60;
+  expect(extraits.length).toBeLessThanOrEqual(Math.ceil(minutes * 18) + 1);
+  // Coupés dans les silences : aucun morceau ne finit au milieu d'un mot (le suivant peut commencer pile sur un mot :
+  // rien n'en est coupé ; vu dans Firefox, le silence du début coupé juste avant la première réplique)
+  expect(extraits.filter((x) => x.finParle)).toEqual([]);
+  // Les répliques affichées se suivent dans l'ordre où elles ont été dites
+  const l = d.direct.repliques.filter((c) => !c.musique);
+  for (let i = 1; i < l.length; i++) expect(l[i].debut).toBeGreaterThanOrEqual(l[i - 1].debut);
+});
+
+test('Écoute directe en vitesse 2× : des morceaux entiers (pas des miettes), chaque réplique affichée le temps qu’elle est dite', async ({ page, fond }) => {
+  test.setTimeout(90_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film.webm&son=1');
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => { const v = document.querySelector('video'); v.playbackRate = 2; return v.play(); });
+  await expect.poll(async () => { const x = await direct(fond, onglet); return x ? x.journal.affichees : 0; }, { timeout: 40_000, intervals: [500] }).toBeGreaterThanOrEqual(4);
+  const extraits = (await journalApi()).filter((x) => x.type === 'transcription');
+  console.log('Morceaux envoyés à 2× :', extraits.map((x) => x.duree + ' s').join(', '));
+  for (const x of extraits) expect(x.duree).toBeGreaterThanOrEqual(1.4);
+  // Une réplique d'environ 2 à 3 s dans le film est dite en 1 à 1,5 s à 2× : affichée sur 2 à 3 s de vidéo
+  const l = (await direct(fond, onglet)).repliques.filter((c) => !c.musique);
+  const durees = l.map((c) => +(c.fin - c.debut).toFixed(2));
+  console.log('Durées affichées (heure de la vidéo) :', durees.join(' '));
+  expect(Math.max(...durees)).toBeGreaterThan(1.8);
+});
+
+test('Écoute directe : un saut dans la vidéo efface ce qui était en route ; les répliques reprennent après le saut', async ({ page, fond }) => {
+  test.setTimeout(120_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film.webm&son=1');
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => document.querySelector('video').play());
+  await expect.poll(async () => { const x = await direct(fond, onglet); return x ? x.journal.affichees : 0; }, { timeout: 40_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
+  await page.evaluate(() => { document.querySelector('video').currentTime = 60; });
+  await expect.poll(async () => (await direct(fond, onglet)).repliques.every((c) => c.debut >= 59.9), { timeout: 5_000, intervals: [100] }).toBe(true);
+  // Ce qui s'affiche ensuite vient d'après le saut
+  await expect.poll(async () => (await direct(fond, onglet)).repliques.filter((c) => !c.musique).length, { timeout: 40_000, intervals: [500] }).toBeGreaterThan(0);
+  const apres = await direct(fond, onglet);
+  expect(apres.repliques.every((c) => c.debut >= 60)).toBe(true);
+});
+
+test('Écoute directe : limite du jour de Groq : une seule demande refusée, puis le navigateur prend le relais, et Réplique dit quand Whisper revient', async ({ page, fond }) => {
+  test.setTimeout(90_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film.webm&son=1', SERVEUR + '/groq-limite/openai/v1');
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => document.querySelector('video').play());
+  await expect.poll(async () => (await envoyer(fond, onglet, { type: 'etat?' })).message, { timeout: 30_000, intervals: [300] }).toMatch(/^Limite du jour de Groq atteinte : reprise vers \d+ h \d\d\./);
+  await page.waitForTimeout(8_000);   // la lecture continue : plus rien n'est demandé à Groq
+  const refus = (await journalApi()).filter((x) => x.type === 'transcription-limite');
+  expect(refus.length).toBeGreaterThanOrEqual(1);
+  expect(refus.length).toBeLessThanOrEqual(2);    // deux morceaux au plus étaient déjà partis
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  expect(d.direct).toBeNull();
+  expect(d.mode).toBe('precis');
+  const diag = await envoyer(fond, onglet, { type: 'diagnostic' });
+  expect(diag.ecoute.groqEnPause).toBe(true);
+});
+
+// Un film n'a presque jamais de vrai silence (ambiance, vent, salle) : ici, un bruit rose vers -43 dB sous tout le film.
+// Les pauses de la voix restent des pauses (nettement sous la voix) : sans cela, tout partirait en morceaux de 8 s.
+test('Écoute directe sous un bruit de fond : coupée quand même aux pauses de la voix, jamais au milieu d’un mot', async ({ page, fond }) => {
+  test.setTimeout(120_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film-bruit.webm&son=1');
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => document.querySelector('video').play());
+  const parles = async () => (await journalApi()).filter((x) => x.type === 'transcription' && x.zones > 0);
+  await expect.poll(async () => (await parles()).length, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(5);
+  const extraits = await parles();
+  console.log('Morceaux sous le bruit :', extraits.map((x) => x.duree + ' s').join(', '));
+  expect(extraits.filter((x) => x.duree < 7).length).toBeGreaterThanOrEqual(Math.ceil(extraits.length * 0.6));
+  expect(extraits.filter((x) => x.finParle)).toEqual([]);
+});
+
+const musiqueAffichee = (page) => page.evaluate(() => {
+  const h = document.querySelector('stp-sous-titres');
+  return !!(h && h.shadowRoot && h.shadowRoot.querySelector('.carte.musique'));
+});
+
+test('Écoute directe : une musique tenue n’est pas envoyée à Whisper ; l’indicateur « Musique » la remplace', async ({ page, fond }) => {
+  test.setTimeout(120_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film-musique.webm&son=1');
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  // Juste avant la mélodie (70 à 90 s), après la réplique de 64 à 66 s
+  await page.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 67.5; return v.play(); });
+  await expect.poll(() => musiqueAffichee(page), { timeout: 30_000, intervals: [200] }).toBe(true);
+  const avant = (await journalApi()).filter((x) => x.type === 'transcription').length;
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 89, null, { timeout: 30_000 });
+  expect((await journalApi()).filter((x) => x.type === 'transcription').length).toBe(avant);   // rien demandé pendant la mélodie
+  const d = await direct(fond, onglet);
+  expect(d.journal.musiques).toBeGreaterThanOrEqual(1);   // témoin : un morceau de musique pure, jamais envoyé
+  expect(d.repliques.filter((c) => !c.musique && c.debut > 70 && c.debut < 90)).toEqual([]);
+});
+
+test('Écoute directe : Groq répond dans le désordre (le premier morceau en retard) : les répliques s’affichent quand même dans l’ordre où elles ont été dites', async ({ page, fond }) => {
+  test.setTimeout(120_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film.webm&son=1', SERVEUR + '/groq-desordre/openai/v1');
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => document.querySelector('video').play());
+  const numero = (c) => +/^Morceau (\d+),/.exec(c.texte)[1];
+  const numeros = async () => { const x = await direct(fond, onglet); return x ? x.repliques.filter((c) => !c.musique).map(numero) : []; };
+  await expect.poll(async () => new Set(await numeros()).size, { timeout: 40_000, intervals: [300] }).toBeGreaterThanOrEqual(3);
+  // Témoin : le deuxième morceau est bien revenu de Groq avant le premier
+  expect((await journalApi()).filter((x) => x.type === 'transcription').map((x) => x.appel).slice(0, 2)).toEqual([2, 1]);
+  const ordre = await numeros();
+  console.log('Ordre affiché :', ordre.join(' '));
+  for (let i = 1; i < ordre.length; i++) expect(ordre[i]).toBeGreaterThanOrEqual(ordre[i - 1]);
+});
+
+test('Écoute directe, langue du film reconnue toute seule : imposée une fois confirmée (un morceau sur trois écouté librement), et traduite', async ({ page, fond }) => {
+  test.setTimeout(120_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film.webm&son=1');
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { ...PRECIS, langueFilm: 'auto', langueSous: 'fr' } });
+  await page.evaluate(() => { const v = document.querySelector('video'); v.playbackRate = 2; return v.play(); });
+  const transcriptions = async () => (await journalApi()).filter((x) => x.type === 'transcription');
+  await expect.poll(async () => (await transcriptions()).length, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(8);
+  const langues = (await transcriptions()).map((x) => x.langue);
+  console.log('Langue demandée à Whisper :', langues.map(String).join(' '));
+  expect(langues.slice(0, 2)).toEqual([null, null]);   // d'abord, Whisper reconnaît seul
+  const premiere = langues.indexOf('en');
+  expect(premiere).toBeGreaterThan(0);                   // confirmée : imposée…
+  expect(langues.slice(premiere)).toContain(null);       // …sauf un morceau sur trois, écouté librement
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  expect(d.langueEntendue).toBe('en');
+  const l = d.direct.repliques.filter((c) => !c.musique);
+  expect(l.length).toBeGreaterThan(0);
+  for (const c of l) expect(c.texte).toMatch(/^\[fr\]Réplique entendue \d+\.$/);
+});

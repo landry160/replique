@@ -32,6 +32,8 @@ async function avecFirefox(fn, prefs) {
     expect(await ff.installer(XPI)).toBe('replique@landrytchouela.com');
     // Une page de l'extension sert d'outil : elle a accès aux API de l'extension (onglets, stockage, messages)
     ff.outil = await ff.onglet(`moz-extension://${UUID}/traduction.html`);
+    // Le panneau regarde s'il existe une nouvelle version : sur le faux GitHub du serveur de test, jamais le vrai
+    await reglerStockage(ff, { adresseVersions: BASE + '/depot/releases/latest' });
     return await fn(ff);
   } finally { await ff.fermer(); }
 }
@@ -124,6 +126,30 @@ test('Firefox : avec une clé Groq, l’IA écoute par la pré-écoute (le seul 
     expect(d.repliques.filter((c) => c.debut > 5).every((c) => c.pretA < c.debut)).toBe(true);   // prêtes avant la voix
     const journal = await (await fetch(BASE + '/__journal')).json();
     expect(journal.filter((j) => j.type === 'transcription').length).toBeGreaterThan(0);
+  });
+});
+
+// Demande du 30 nov. : un relais aussi bon que le mode précis. Dans Firefox, un lecteur qu'on ne peut pas lire d'avance
+// n'avait AUCUN relais (pas de reconnaissance du navigateur) : maintenant, Whisper écoute le son joué.
+test('Firefox : vidéo qu’on ne peut pas lire d’avance, avec une clé Groq : Whisper écoute en direct, le son de la vidéo reste audible', async () => {
+  await fetch(BASE + '/__journal?vider=1');
+  await avecFirefox(async (ff) => {
+    await reglerStockage(ff, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+    const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    const e = await envoyer(ff, '/pages/video.html', { type: 'appliquer', reglages: { actif: true, moteur: 'precis', langueFilm: 'en', langueSous: 'en' } });
+    expect(e.mode).toBe('precis');
+    expect(e.message).toBe('L’IA écoute en direct : les sous-titres suivent la voix de quelques secondes.');
+    await ff.executer(video, () => document.querySelector('video').play().then(() => true));
+    const d = await ff.attendre(async () => { const x = await envoyer(ff, '/pages/video.html', { type: 'debogage' }); return x && x.direct && x.direct.journal.affichees >= 3 ? x : null; }, { delai: 45_000, pas: 1000, message: 'répliques du relais' });
+    expect(d.direct.journal.erreurs).toBe(0);
+    expect(d.pre).toBeNull();
+    expect(d.direct.repliques.filter((c) => !c.musique).every((c) => /^Réplique entendue \d+\.$/.test(c.texte))).toBe(true);
+    await ff.attendre(async () => /^Réplique entendue \d+\.$/.test((await texteAffiche(ff, video)) || ''), { delai: 20_000, message: 'réplique à l’écran' });
+    expect(await ff.executer(video, () => document.querySelector('video').muted)).toBe(false);
+    const journal = await (await fetch(BASE + '/__journal')).json();
+    // Aucun morceau ne finit au milieu d'un mot (le suivant peut commencer pile sur un mot : rien n'en est coupé)
+    for (const x of journal.filter((j) => j.type === 'transcription')) { expect(x.finParle).toBe(false); expect(x.langue).toBe('en'); }
   });
 });
 

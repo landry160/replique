@@ -407,8 +407,57 @@ async function verifierGroq() {
   };
 }
 
+// ---------- Mode précis dès que la clé Groq est là (demande du 30 nov. : « plus simple ») ----------
+// Tous les sites retenus et les réglages par défaut passent en « Précis » ; on peut encore choisir « Gratuit » sur un site
+// ensuite (ce choix-là reste). Fait une fois : quand la clé est enregistrée, ou à la mise à jour pour une clé déjà là.
+async function precisPartout() {
+  const d = await chrome.storage.local.get(['sites', 'defauts']);
+  const sites = d.sites || {};
+  for (const s of Object.keys(sites)) sites[s] = { ...sites[s], moteur: 'precis' };
+  await chrome.storage.local.set({ sites, defauts: { ...(d.defauts || {}), moteur: 'precis' }, precisAvecCle: true });
+  return { ok: true };
+}
+// À l'installation d'une nouvelle version : une clé déjà là allume le précis, une seule fois (un « Gratuit » choisi
+// ensuite sur un site reste)
+async function migrerPrecis() {
+  try {
+    const d = await chrome.storage.local.get(['cleGroq', 'precisAvecCle']);
+    if (String(d.cleGroq || '').trim() && !d.precisAvecCle) await precisPartout();
+  } catch (e) { /* rien : le panneau le refera à la prochaine clé */ }
+}
+chrome.runtime.onInstalled.addListener(migrerPrecis);
+
+// ---------- Une nouvelle version existe-t-elle ? (demande du 30 nov.) ----------
+// Vu le 30 nov. : une mise à jour de Chrome n'avait pas pris, et rien ne le disait. Le dépôt est privé : sa page
+// « dernière version » ne s'ouvre qu'avec une session GitHub qui y a accès, dans ce navigateur ; elle redirige vers
+// …/releases/tag/vX.Y.Z. Une fois par jour au plus ; sans réponse (pas connecté, hors ligne), rien ne s'affiche.
+const ADRESSE_VERSIONS = 'https://github.com/landry160/replique/releases/latest';
+function versionPlusRecente(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+async function nouvelleVersion() {
+  const actuelle = chrome.runtime.getManifest().version;
+  const d = await chrome.storage.local.get(['versionVue', 'adresseVersions']);
+  let vue = d.versionVue;
+  if (!vue || !(Date.now() - vue.quand < 24 * 3600_000)) {
+    vue = { quand: Date.now(), version: null, adresse: null };
+    try {
+      const r = await fetch(d.adresseVersions || ADRESSE_VERSIONS, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+      const m = r.ok && /\/releases\/tag\/v?(\d+\.\d+\.\d+)\/?$/.exec(r.url);
+      if (m) vue = { quand: Date.now(), version: m[1], adresse: r.url };
+    } catch (e) { /* hors ligne : on réessaiera demain */ }
+    await chrome.storage.local.set({ versionVue: vue });
+  }
+  const neuve = !!vue.version && versionPlusRecente(vue.version, actuelle);
+  return { ok: true, actuelle, version: neuve ? vue.version : null, adresse: neuve ? vue.adresse : null };
+}
+
 const TRAITEMENTS = {
   etat: enregistrerEtat,
+  'precis-partout': precisPartout,
+  'version?': nouvelleVersion,
   transcrire,
   'traduire-groq': traduireGroq,
   ponctuer,

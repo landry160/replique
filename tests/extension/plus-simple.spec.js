@@ -1,0 +1,87 @@
+// Demande du 30 nov. : « plus simple : passer en mode précis tout seul dès que ta clé Groq est enregistrée, et afficher
+// dans le panneau qu'une nouvelle version existe. La mise à jour Chrome qui n'avait pas pris aujourd'hui montre que
+// c'est utile. »
+import { test, expect, SERVEUR, ongletDe, envoyer, adressesDesCadres, reglerStockage, journalApi } from './fixture.js';
+
+async function ouvrirPanneau(page, fond, context) {
+  await page.goto('/pages/video.html?src=/medias/film.webm&son=1');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1);
+  const onglet = await ongletDe(fond, '/pages/video.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  const id = fond.url().split('/')[2];
+  const panneau = await context.newPage();
+  await panneau.goto(`chrome-extension://${id}/panneau.html?onglet=${onglet}`);
+  await expect(panneau.locator('#texte-video')).toContainText('Vidéo trouvée');
+  return { onglet, panneau };
+}
+const mode = async (fond, onglet) => (await envoyer(fond, onglet, { type: 'etat?' })).mode;
+
+test('Clé Groq enregistrée dans le panneau : le mode précis s’allume tout seul, ici et sur les sites retenus ; « Gratuit » reste à un clic', async ({ page, fond, context }) => {
+  await reglerStockage(fond, { sites: { 'exemple.org': { moteur: 'gratuit', langueSous: 'fr', v: 2 } }, defauts: { moteur: 'gratuit', langueSous: 'en' } });
+  const { onglet, panneau } = await ouvrirPanneau(page, fond, context);
+  await expect(panneau.locator('#moteur-gratuit')).toBeChecked();   // témoin : en gratuit au départ
+  await panneau.click('#interrupteur');
+  await expect.poll(() => mode(fond, onglet)).toBe('gratuit');
+  await panneau.click('#fins summary');
+  await panneau.click('#changer-cle');
+  await panneau.fill('#cle', 'gsk_test');
+  await panneau.click('#enregistrer-cle');
+  await expect(panneau.locator('#moteur-precis')).toBeChecked();
+  await expect.poll(() => mode(fond, onglet)).toBe('precis');
+  const s = await fond.evaluate(() => chrome.storage.local.get(['sites', 'defauts', 'cleGroq']));
+  expect(s.cleGroq).toBe('gsk_test');
+  expect(s.defauts.moteur).toBe('precis');                 // les sites à venir
+  expect(s.sites['exemple.org'].moteur).toBe('precis');    // les sites déjà retenus
+  expect(s.sites['127.0.0.1'].moteur).toBe('precis');      // celui-ci
+  // « Gratuit » reste à un clic, et ce choix-là tient
+  await panneau.click('label[for="moteur-gratuit"]');
+  await expect.poll(() => mode(fond, onglet)).toBe('gratuit');
+  expect((await fond.evaluate(() => chrome.storage.local.get('sites'))).sites['127.0.0.1'].moteur).toBe('gratuit');
+});
+
+// Une vraie mise à jour ne se rejoue pas ici (Chrome ne relance pas une extension chargée en ligne de commande : mesuré
+// le 30 nov., elle ne revient pas). On appelle ce que Chrome appelle à la mise à jour, et on vérifie qu'il l'appelle.
+test('Mise à jour avec une clé Groq déjà là : le mode précis s’allume une fois, partout ; un « Gratuit » choisi ensuite reste', async ({ fond }) => {
+  const lire = () => fond.evaluate(() => chrome.storage.local.get(['sites', 'defauts', 'precisAvecCle']));
+  expect(await fond.evaluate(() => chrome.runtime.onInstalled.hasListener(migrerPrecis))).toBe(true);
+  // Sans clé : rien ne change
+  await reglerStockage(fond, { sites: { 'exemple.org': { moteur: 'gratuit', v: 2 } }, defauts: { moteur: 'gratuit' } });
+  await fond.evaluate(() => migrerPrecis());
+  expect(await lire()).toEqual({ sites: { 'exemple.org': { moteur: 'gratuit', v: 2 } }, defauts: { moteur: 'gratuit' } });
+  // Avec une clé : précis partout, une fois
+  await reglerStockage(fond, { cleGroq: 'gsk_test' });
+  await fond.evaluate(() => migrerPrecis());
+  expect(await lire()).toEqual({ sites: { 'exemple.org': { moteur: 'precis', v: 2 } }, defauts: { moteur: 'precis' }, precisAvecCle: true });
+  // « Gratuit » choisi ensuite sur ce site : la mise à jour suivante n'y touche pas
+  await reglerStockage(fond, { sites: { 'exemple.org': { moteur: 'gratuit', v: 2 } } });
+  await fond.evaluate(() => migrerPrecis());
+  expect((await lire()).sites['exemple.org'].moteur).toBe('gratuit');
+});
+
+test('Nouvelle version : sans session GitHub, rien ; avec, une ligne qui mène à la version ; plus ancienne, rien ; une fois par jour', async ({ page, fond, context }) => {
+  await journalApi(true);
+  // 1. Pas connecté à GitHub (dépôt privé : page introuvable) : rien ne s'affiche
+  let { panneau } = await ouvrirPanneau(page, fond, context);
+  await expect.poll(async () => (await journalApi()).filter((j) => j.type === 'versions').length).toBe(1);   // témoin : la page a bien été lue
+  await panneau.waitForTimeout(300);
+  await expect(panneau.locator('#nouvelle-version')).toBeHidden();
+  // 2. Connecté (cookie de session, « Lax » comme celui de GitHub) : la ligne paraît et mène à la page de la version
+  await context.addCookies([{ name: 'session_depot', value: 'ok', url: SERVEUR, sameSite: 'Lax' }]);
+  await fond.evaluate(() => chrome.storage.local.remove('versionVue'));   // le lendemain
+  await panneau.reload();
+  await expect(panneau.locator('#nouvelle-version')).toBeVisible();
+  await expect(panneau.locator('#texte-version')).toHaveText('Réplique 9.9.9 est disponible');
+  const [onglet] = await Promise.all([context.waitForEvent('page'), panneau.click('#nouvelle-version')]);
+  await expect.poll(() => onglet.url()).toBe(SERVEUR + '/depot/releases/tag/v9.9.9');
+  expect((await journalApi()).filter((j) => j.type === 'versions').map((j) => j.session)).toEqual([false, true]);
+  // 3. Une fois par jour : rouvrir le panneau ne redemande rien
+  await panneau.reload();
+  await expect(panneau.locator('#nouvelle-version')).toBeVisible();
+  expect((await journalApi()).filter((j) => j.type === 'versions').length).toBe(2);
+  // 4. La version en ligne n'est pas plus récente : rien
+  await fond.evaluate((a) => chrome.storage.local.set({ adresseVersions: a }).then(() => chrome.storage.local.remove('versionVue')), SERVEUR + '/depot/releases/latest?v=0.0.1');
+  await panneau.reload();
+  await expect.poll(async () => (await journalApi()).filter((j) => j.type === 'versions').length).toBe(3);
+  await panneau.waitForTimeout(300);
+  await expect(panneau.locator('#nouvelle-version')).toBeHidden();
+});

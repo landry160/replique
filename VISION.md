@@ -25,6 +25,8 @@ Cinquième retour, le même soir : « moi j’utilise principalement Firefox… 
 
 Sixième retour, le 25 nov. : signer le paquet Firefox chez Mozilla (« non listé »), puis les prochaines fonctionnalités, dans cet ordre : **trouver le .srt tout seul**, se souvenir de chaque film, deux langues à la fois. Pour « se souvenir », accord explicite : le fichier et son décalage gardés dans le navigateur, sur l’ordinateur seulement, avec un bouton « Oublier ce film ».
 
+Septième retour, le 30 nov., après un vrai essai sur un site de séries (épisodes en VF dans un lecteur intégré) et plusieurs versions corrigées dans la journée : « ça marche bien, j’aime beaucoup » ; une plaque **« Musique »** quand il n’y a que de la musique, et plus jamais de phrase inventée sur la musique. Puis, parmi les idées proposées : **« un secours aussi bon que le mode précis »** (quand rien ne peut être préparé d’avance, le relais passe par Whisper : quelques secondes de retard, mais des phrases justes et ponctuées, sur n’importe quel site) et **« plus simple »** : le mode précis tout seul dès que la clé Groq est enregistrée, et le panneau qui dit qu’une nouvelle version existe (« la mise à jour Chrome qui n’avait pas pris aujourd’hui montre que c’est utile »).
+
 Étude de faisabilité du 24 novembre 2026 : [docs/etude-faisabilite.html](docs/etude-faisabilite.html) (copie locale ; la page publiée ce jour-là n'est plus en ligne).
 
 ## Intention
@@ -52,8 +54,10 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - **La source se choisit seule** : le fichier s’il y en a un — déposé par la personne, ou trouvé tout seul sur OpenSubtitles pour un film ou un épisode (avec sa clé gratuite), recalé sur la voix et écarté s’il ne s’y cale pas — sinon l’IA. Les réglages fins sont rangés un niveau plus loin.
 - **Le texte sur l’image**, en plein écran aussi, calé sur l’horloge de la vidéo : pause, retour en arrière, vitesse ; il monte au-dessus des commandes du lecteur quand elles sont visibles.
 - **Français et anglais, dans les deux sens.**
-- **Un mode gratuit sans clé ni compte**, et le mode précis (clé Groq gratuite, la même que Verbe) en un clic.
+- **Un mode gratuit sans clé ni compte** ; avec la clé Groq gratuite (la même que Verbe), **le mode précis s’allume tout seul**, partout (30 nov.) ; « Gratuit » reste à un clic.
 - **À l’heure comme Netflix** dès que c’est possible, YouTube compris : la pré-écoute lit le son déjà chargé par le lecteur pour que le texte arrive avec la voix, ponctué.
+- **Un relais aussi juste que le mode précis** : quand rien n’est prêt d’avance (lecteur qu’on ne peut pas lire, début, saut, allumage en cours de route), Whisper écoute le son joué — quelques secondes de retard, mais des phrases justes et ponctuées, dans l’ordre, sur n’importe quel site et dans Firefox aussi. La reconnaissance du navigateur ne prend la main qu’à la limite du jour de Groq.
+- **On sait quand une nouvelle version existe** : le panneau le dit en une ligne et mène à la page de la version.
 - **Calme et lisible** : deux lignes de 42 caractères au plus, réunies sur une même plaque, taille qui suit la vidéo ; en écoute directe, le texte défile ligne par ligne, jamais mot à mot, et seuls les mots nouveaux apparaissent.
 - **Une identité à soi : le cuivre de Verbe.** Le style « Signature » (plaque de verre brun, liseré cuivré, police Inter, le mot prononcé qui s’allume en cuivre) est le style par défaut ; le panneau porte les mêmes couleurs. On ne copie pas l’allure de Netflix ou de YouTube (leurs styles restent au choix, rangés dans les réglages fins).
 - **Ponctué pour vrai** : en pré-écoute par Whisper ; en écoute directe, tout de suite une majuscule et le « ? » des questions, puis la vraie ponctuation de GPT-OSS (Groq) quand une clé est là, sans changer un mot.
@@ -76,6 +80,8 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - v0.1 à v0.4 (24 nov.) : versions de travail, jamais commitées (le premier commit est la 0.5.0).
 - v0.3 (24 nov.) : style Signature cuivré, mot allumé, vraie ponctuation en écoute directe, extraits sans miettes sur YouTube.
 - v0.4 (24 nov.) : nom « Réplique », recalage automatique des fichiers, raccourcis clavier, paquet ZIP à télécharger, interrupteur recentré, langue du film confirmée avant d’être imposée.
+- v0.8.0 (30 nov.) : relais par Whisper (écoute directe précise), mode précis tout seul avec la clé, nouvelle version annoncée dans le panneau.
+- v0.7.9 (30 nov.) : plaque « Musique », phrases inventées sur la musique écartées ; v0.7.4 à v0.7.8 (30 nov.) : corrections de l’essai réel (modèles de Groq coupés, lecteur intégré remplacé, langue d’après le titre de l’onglet, en-tête collé, décodeur neuf à chaque saut, langue imposée à tort).
 - v0.7.0 (25 nov.) : écoute gratuite dans Firefox 162 (langues téléchargées d’un clic depuis le panneau) ; chaque film retrouve son fichier et son décalage ; les deux langues à la fois.
 - v0.6.0 (25 nov., `1d25765`) : sous-titres d’un film trouvés tout seuls sur OpenSubtitles, recalés sur la voix.
 - **v0.5.0 (24-25 nov.) : premier commit (`7c37350`), étiquette `v0.5.0`, point de retour en cas de dérive.** Version Firefox (même code, paquet .xpi), testée dans le vrai Firefox Developer Edition. Les deux paquets sont joints à la version 0.5.0 du dépôt privé `landry160/replique`.

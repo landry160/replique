@@ -157,6 +157,11 @@ for (const [nom, video, audio, codecs] of [
   writeFileSync(join(d, 'long.m3u8'), readFileSync(join(d, 'master.m3u8'), 'utf8').replace('audio/index.m3u8', 'audio/long.m3u8').replace('video/index.m3u8', 'video/long.m3u8'), 'utf8');
 }
 
+// Un bruit de fond sous tout le film (bruit rose vers -43 dB, comme l'ambiance d'une scène) : entre deux phrases, plus
+// jamais de vrai silence. L'écoute directe doit quand même couper aux pauses de la voix (demande du 30 nov.).
+ffmpeg([...fond, '-i', join(sortie, 'parole.wav'), '-f', 'lavfi', '-i', `anoisesrc=color=pink:amplitude=0.035:duration=${dureeTxt}:seed=7:sample_rate=48000`,
+  '-filter_complex', '[1:a][2:a]amix=inputs=2:normalize=0:duration=first[a]', '-map', '0:v', '-map', '[a]', '-shortest', ...vp9, '-c:a', 'libopus', '-b:a', '64k', join(sortie, 'film-bruit.webm')]);
+
 // De la musique sans parole entre deux répliques (de 70 à 90 s, dans la longue pause du film) : une mélodie continue.
 // Whisper y invente des phrases (vu le 30 nov.) ; Réplique doit les écarter et afficher « Musique ». Même image que
 // hls-separe, son à part.
@@ -167,6 +172,8 @@ for (const [nom, video, audio, codecs] of [
   ffmpeg(['-i', join(sortie, 'parole.wav'), '-i', join(d, 'musique.wav'), '-filter_complex', '[1]adelay=70000|70000[m];[0][m]amix=inputs=2:normalize=0:duration=first',
     '-ac', '1', '-ar', '48000', join(d, 'film-musique.wav')]);
   ffmpeg(['-i', join(d, 'film-musique.wav'), '-c:a', 'libopus', '-b:a', '64k', ...hls()], join(d, 'audio'));
+  // Le même film en simple fichier (sans lecteur à lire d'avance) : pour l'écoute directe par Whisper
+  ffmpeg([...fond, '-i', join(d, 'film-musique.wav'), '-shortest', ...vp9, '-c:a', 'libopus', '-b:a', '64k', join(sortie, 'film-musique.webm')]);
   writeFileSync(join(d, 'master.m3u8'), '#EXTM3U\n#EXT-X-VERSION:7\n' +
     '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio/index.m3u8"\n' +
     '#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360,CODECS="vp09.00.10.08,opus",AUDIO="aud"\n../hls-separe/video/index.m3u8\n', 'utf8');

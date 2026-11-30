@@ -319,6 +319,9 @@
     const r = await chrome.runtime.sendMessage({ type: 'tester-cle', cle: valeur });
     if (!r || !r.ok) { etatCle.textContent = (r && r.erreur) || 'Clé refusée.'; return; }
     await chrome.storage.local.set({ cleGroq: valeur });
+    // Avec la clé, le mode précis s'allume tout seul, partout (demande du 30 nov.) ; « Gratuit » reste à un clic
+    await chrome.runtime.sendMessage({ type: 'precis-partout' }).catch(() => null);
+    reglages = { ...reglages, moteur: 'precis' };
     cle = valeur; montrerCle = false; $('#cle').value = '';
     etatCle.textContent = '';
     rendre();
@@ -403,5 +406,17 @@
     } catch (e) { etatT.textContent = 'Échec du téléchargement : ' + (e && e.message ? e.message : e); }
   });
 
+  // Une nouvelle version existe (lue sur GitHub une fois par jour au plus, par le service de fond) : une ligne, qui mène
+  // à la page de la version (le paquet pour Chrome, le .xpi pour Firefox)
+  async function verifierVersion() {
+    const r = await chrome.runtime.sendMessage({ type: 'version?' }).catch(() => null);
+    if (!r || !r.version || !r.adresse) return;
+    $('#texte-version').textContent = 'Réplique ' + r.version + ' est disponible';
+    const b = $('#nouvelle-version');
+    b.onclick = () => chrome.tabs.create({ url: r.adresse });
+    b.hidden = false;
+  }
+
   init();
+  verifierVersion();
 })();

@@ -79,6 +79,22 @@ a { color: var(--text-accent); font-weight: 700; text-underline-offset: 3px; }
 .switch.petit .knob { left: 3px; top: 3px; width: 14px; height: 14px; }
 .switch.petit[aria-checked="true"] .knob { transform: translateX(18px); }
 
+/* Une nouvelle version existe : une ligne, sous l'en-tête, qui mène à la page de la version */
+.nouvelle-version {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; margin: -2px 0 0; padding: 6px 10px;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--primary-soft); color: var(--text-accent);
+  font: inherit; font-size: 12px; text-align: left; cursor: pointer; transition: transform .2s var(--ease);
+  animation: arrivee .35s var(--ease) both;
+}
+.nouvelle-version svg { flex: none; }
+.nouvelle-version #texte-version { flex: 1; min-width: 0; color: var(--fg); font-weight: 700; }
+.nouvelle-version .aller { flex: none; font-weight: 800; }
+.nouvelle-version:hover { transform: translateY(-1px); }
+.nouvelle-version:active { transform: scale(.98); }
+.nouvelle-version:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@keyframes arrivee { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .nouvelle-version { animation: none; transition: none; } }
+
 .ligne-video { margin: -4px 0 0; display: flex; align-items: center; gap: 7px; color: var(--fg-2); font-size: 12px; }
 .pastille { width: 7px; height: 7px; border-radius: 50%; background: var(--line-3); flex: none; }
 .ligne-video.trouvee .pastille { background: var(--ok-fg); box-shadow: 0 0 0 3px var(--ok-bg); }
