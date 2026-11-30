@@ -189,5 +189,17 @@
   // Un tampon qui porte aussi un morceau de média (moof) : certains lecteurs collent l'en-tête devant chaque morceau
   function contientFragment(u8) { for (const b of boites(u8, 0, u8.length)) if (b.type === 'moof') return true; return false; }
 
-  STP.fmp4 = { lireInit, lireFragment, estInit, contientFragment };
+  // La place d'un morceau, vue par le navigateur (le script de la page la mesure : ce que le tampon a gagné), prime
+  // sur l'heure écrite dedans. Mesuré le 30 nov. : en mode « sequence » (morceaux datés de zéro, rangés à la suite),
+  // l'heure lue avait un morceau de retard. Seulement quand le morceau a pris une place neuve de sa propre longueur
+  // (pas un morceau rechargé par-dessus un autre). Rend l'écart appliqué (0 sinon).
+  function placer(ech, place) {
+    if (!ech.length || !place) return 0;
+    const duree = ech.reduce((s, e) => s + e.duree, 0), ecart = place.debut - ech[0].temps;
+    if (Math.abs(ecart) <= 0.3 || Math.abs((place.fin - place.debut) - duree) >= 0.3) return 0;
+    for (const e of ech) e.temps += ecart;
+    return ecart;
+  }
+
+  STP.fmp4 = { lireInit, lireFragment, estInit, contientFragment, placer };
 })(globalThis);

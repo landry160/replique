@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Preuve : Video.js et un flux .ts (H.264 + AAC), comme le site de séries du 30 nov.</title>
+<!-- Le crochet de l'extension, chargé avant le lecteur, comme le fait Chrome pour un script « MAIN » à document_start -->
+<script src="/ext/crochet-page.js"></script>
+<script src="/ext/lib/commun.js"></script>
+<script src="/ext/lib/fmp4.js"></script>
+<script src="/ext/lib/audio.js"></script>
+<body style="margin: 0; background: #0d1020; color: #eef; font-family: system-ui">
+<div style="width: 640px; height: 360px; margin: 20px"><video id="v" class="video-js" playsinline muted width="640" height="360"></video></div>
+<script>
+  // Relevé de ce que Video.js donne au navigateur pour le son : forme de chaque envoi, mode et décalage du tampon
+  window.__ajouts = [];
+  (() => {
+    const types = new WeakMap(), ajouter = MediaSource.prototype.addSourceBuffer;
+    MediaSource.prototype.addSourceBuffer = function (mime) { const sb = ajouter.apply(this, arguments); types.set(sb, String(mime)); return sb; };
+    const boites = (u) => { const r = []; for (let q = 0; q + 8 <= u.length && r.length < 6;) { const n = ((u[q] << 24) | (u[q + 1] << 16) | (u[q + 2] << 8) | u[q + 3]) >>> 0; r.push(String.fromCharCode(u[q + 4], u[q + 5], u[q + 6], u[q + 7])); if (n < 8) break; q += n; } return r.join('+'); };
+    const envoyer = SourceBuffer.prototype.appendBuffer;
+    SourceBuffer.prototype.appendBuffer = function (d) {
+      try {
+        const mime = types.get(this) || '?';
+        if (/audio|mp4a/i.test(mime)) {
+          const u = d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+          window.__ajouts.push({ mime, boites: boites(u), mode: this.mode, decalage: +this.timestampOffset.toFixed(3) });
+        }
+      } catch (e) { /* le relevé ne bloque jamais un envoi */ }
+      return envoyer.apply(this, arguments);
+    };
+  })();
+</script>
+<script src="/vendor/video.min.js"></script>
+<script>
+  // Même chemin que la pré-écoute de l'extension, avec ses fichiers : en-tête (collé ou non), morceau, place rangée par
+  // le navigateur (STP.fmp4.placer), décodage WebCodecs, grille 16 kHz.
+  const F = STP.FREQ;
+  const preuve = window.__preuve = { codecs: [], erreurs: [], mesures: [], debutsDetectes: [], suites: [] };
+  const ligne = new STP.LigneSon(), fiches = new Map();
+  const memeEntete = (a, b) => ['codec', 'frequence', 'canaux', 'piste', 'echelle'].every((k) => a[k] === b[k]);
+  function morceau(f, m) {
+    const ech = STP.fmp4.lireFragment(new Uint8Array(m.bytes), f.info, m.offset || 0);
+    if (!ech.length) return;
+    const lue = ech[0].temps, ecart = STP.fmp4.placer(ech, m.place);
+    preuve.mesures.push({ lue: +lue.toFixed(3), retenue: +ech[0].temps.toFixed(3), place: m.place ? +m.place.debut.toFixed(3) : null, ecart: +ecart.toFixed(3) });
+    f.dec.decoder(ech);
+  }
+  const canal = new MessageChannel();
+  canal.port1.onmessage = async (e) => {
+    const m = e.data;
+    if (m.kind === 'sb') { fiches.set(m.id, { mime: m.mime, attente: [] }); return; }
+    if (m.kind !== 'data') return;
+    const f = fiches.get(m.id);
+    if (!f) return;
+    const u8 = new Uint8Array(m.bytes);
+    if (m.init) {
+      const info = STP.fmp4.lireInit(u8);
+      if (!info || !info.codec) { preuve.erreurs.push('en-tête illisible'); return; }
+      const avecSon = STP.fmp4.contientFragment(u8);
+      if (f.info && memeEntete(f.info, info)) { if (avecSon) { if (f.pret) morceau(f, m); else f.attente.push(m); } return; }
+      preuve.codecs.push(info.codec);
+      f.info = info; f.pret = false;
+      if (avecSon) f.attente.unshift(m);
+      f.dec = new STP.Decodeur(info, (t, sr, mono) => { const g = STP.versGrille(t, sr, mono); if (g) ligne.inserer(g); }, (err) => preuve.erreurs.push(String(err)));
+      if (!(await f.dec.preparer())) { preuve.erreurs.push('codec refusé : ' + info.codec); return; }
+      f.pret = true;
+      for (const q of f.attente) morceau(f, q);
+      f.attente = [];
+      return;
+    }
+    if (!f.pret) { f.attente.push(m); return; }
+    morceau(f, m);
+  };
+  window.postMessage({ __soustitres: 'port' }, '*', [canal.port2]);
+
+  // Débuts de parole trouvés dans le son décodé (trames de 20 ms au-dessus de -35 dB)
+  window.__analyser = () => {
+    preuve.suites = ligne.suites.map((s) => [+(s.k0 / F).toFixed(2), +(s.k1 / F).toFixed(2)]);
+    preuve.debutsDetectes = [];
+    for (const s of ligne.suites) {
+      const e = STP.energies(ligne.extraire(s, s.k0, s.k1));
+      let parle = false, silence = 0;
+      for (let i = 0; i < e.length; i++) {
+        if (e[i] > -35) { if (!parle) preuve.debutsDetectes.push(+((s.k0 + i * F * 0.02) / F).toFixed(3)); parle = true; silence = 0; }
+        else if (parle && ++silence > 17) parle = false;
+      }
+    }
+    return preuve;
+  };
+
+  window.__lecteur = { erreurs: [] };
+  const joueur = videojs('v', { muted: true, html5: { vhs: { overrideNative: true }, nativeAudioTracks: false, nativeVideoTracks: false } });
+  joueur.on('error', () => window.__lecteur.erreurs.push(String(joueur.error() && joueur.error().message)));
+  joueur.src({ src: new URLSearchParams(location.search).get('flux') || '/medias/hls-ts/index.m3u8', type: 'application/x-mpegURL' });
+</script>
+</body>
+</html>

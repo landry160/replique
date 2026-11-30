@@ -3,7 +3,7 @@
 // arrivent mélangés, et Réplique ne garde rien de ce mélange avant d'être allumée (trop lourd). Le lecteur avait déjà
 // chargé la suite ; plus rien n'arrivait pendant 8 s, et la pré-écoute était abandonnée pour tout l'épisode.
 // Maintenant : son lisible = on attend la suite du lecteur, l'écoute en direct couvre l'attente.
-import { test, expect, FAUSSE_API, ongletDe, envoyer, adressesDesCadres, reglerStockage, journalApi } from './fixture.js';
+import { test, expect, FAUSSE_API, REPLIQUES, ongletDe, envoyer, adressesDesCadres, reglerStockage, journalApi } from './fixture.js';
 
 const PRECIS = { actif: true, source: 'auto', moteur: 'precis', langueFilm: 'en', langueSous: 'en' };
 
@@ -93,4 +93,33 @@ test('En-tête collé devant chaque morceau : le son chargé avant l’activatio
   }, { timeout: 30_000, intervals: [500] }).toBeLessThan(1);
   const d = await envoyer(fond, onglet, { type: 'debogage' });
   expect(Math.max(...d.pre.couverts.map((c) => c[1]))).toBeGreaterThan(8);
+});
+
+// Diagnostic de la 0.7.6 (même lecteur) : son décodé, mais aucun extrait envoyé (« morceaux: 0 ») : son mal daté.
+// En mode « sequence » (morceaux datés de zéro, rangés à la suite), l'heure lue avait un morceau de retard (mesuré :
+// 4 s). Réplique retient la place où le navigateur range chaque morceau. (L'alignement par réplique la plus proche ne
+// voyait pas ce décalage : un morceau de retard retombait sur une autre réplique.)
+test('Lecteur en mode « sequence », morceaux datés de zéro : chaque sous-titre tombe avec la voix', async ({ page, fond }) => {
+  test.setTimeout(90_000);
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/colle.html?sequence=1&avance=30');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1 && window.__lecteur.sonCharge >= 24, null, { timeout: 20_000 });
+  expect(await page.evaluate(() => window.__lecteur.erreurs)).toEqual([]);
+  const onglet = await ongletDe(fond, '/pages/colle.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => document.querySelector('video').play());
+  await expect.poll(async () => (await envoyer(fond, onglet, { type: 'debogage' })).repliques.filter((c) => c.debut < 22).length, { timeout: 45_000, intervals: [500] })
+    .toBeGreaterThanOrEqual(REPLIQUES.filter((r) => r.debut < 20).length);
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  // Pour le diagnostic : l'heure lue dans le dernier morceau, sa place rangée par le navigateur, l'heure de la vidéo
+  const dm = d.pre.journal.dernierMorceau;
+  expect(dm).toEqual({ lue: expect.any(Number), heure: expect.any(Number), place: expect.any(Number), video: expect.any(Number) });
+  expect(Math.abs(dm.lue - dm.place)).toBeGreaterThan(3);      // témoin : l'heure écrite dans le morceau est fausse…
+  expect(Math.abs(dm.heure - dm.place)).toBeLessThan(0.05);    // …la place réelle est retenue
+  for (const r of REPLIQUES.filter((x) => x.debut < 20)) {
+    const c = d.repliques.reduce((m, x) => (Math.abs(x.debut - r.debut) < Math.abs(m.debut - r.debut) ? x : m), { debut: Infinity });
+    expect(Math.abs(c.debut - r.debut), 'réplique à ' + r.debut + ' s').toBeLessThanOrEqual(0.3);
+  }
 });

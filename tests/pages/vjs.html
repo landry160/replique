@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Lecteur Video.js (VHS)</title>
+<style>
+  body { margin: 0; background: #0d1020; color: #eef; font-family: system-ui, sans-serif; }
+  .cadre { width: 640px; height: 360px; margin: 20px; }
+</style>
+<div class="cadre"><video id="v" class="video-js" playsinline muted width="640" height="360"></video></div>
+<script>
+  // Relevé de ce que le lecteur donne au navigateur (pour comprendre un échec) : chaque envoi de son, sa forme
+  // (en-tête seul, morceau, en-tête collé), l'heure de décalage du tampon, son mode, et la place qu'il a prise.
+  // Posé avant Video.js ; le crochet de l'extension, lui, est posé plus tôt encore (document_start).
+  window.__ajouts = [];
+  // Cale des tests seulement : Video.js (VHS) ne démarre que si le navigateur dit lire le H.264 et l'AAC (son test
+  // « avc1.4d400d,mp4a.40.2 ») ; le Chromium des tests ne les a pas. On ne ment que pour ce test-là : les flux joués
+  // ici sont en VP9 et Opus, que ce Chromium lit vraiment. (Le H.264 + AAC est prouvé dans le vrai Chrome : preuves.)
+  (() => {
+    const vrai = MediaSource.isTypeSupported.bind(MediaSource);
+    MediaSource.isTypeSupported = (t) => (/avc1\.4d400d,\s*mp4a\.40\.2/.test(String(t)) ? true : vrai(t));
+  })();
+  (() => {
+    const types = new WeakMap(), ajouter = MediaSource.prototype.addSourceBuffer;
+    MediaSource.prototype.addSourceBuffer = function (mime) { const sb = ajouter.apply(this, arguments); types.set(sb, String(mime)); return sb; };
+    const boites = (u) => { const r = []; for (let q = 0; q + 8 <= u.length && r.length < 6;) { const n = ((u[q] << 24) | (u[q + 1] << 16) | (u[q + 2] << 8) | u[q + 3]) >>> 0; r.push(String.fromCharCode(u[q + 4], u[q + 5], u[q + 6], u[q + 7])); if (n < 8) break; q += n; } return r.join('+'); };
+    const plages = (sb) => { try { const b = sb.buffered, r = []; for (let i = 0; i < b.length; i++) r.push([+b.start(i).toFixed(2), +b.end(i).toFixed(2)]); return r; } catch (e) { return null; } };
+    const envoyer = SourceBuffer.prototype.appendBuffer;
+    SourceBuffer.prototype.appendBuffer = function (d) {
+      // (Video.js donne l'id « v » à son cadre et renomme la vidéo : on la prend par sa balise ; et le relevé ne doit
+      // jamais empêcher un envoi)
+      try {
+        const sb = this, mime = types.get(sb) || '?';
+        if (/audio|mp4a|opus/i.test(mime)) {
+          const u = d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+          const a = { mime, boites: boites(u), octets: u.length, mode: sb.mode, decalageAvant: sb.timestampOffset, avant: plages(sb), video: +document.querySelector('video').currentTime.toFixed(2) };
+          sb.addEventListener('updateend', () => { a.apres = plages(sb); a.decalageApres = sb.timestampOffset; }, { once: true });
+          window.__ajouts.push(a);
+        }
+      } catch (e) { /* rien */ }
+      return envoyer.apply(this, arguments);
+    };
+  })();
+</script>
+<script src="/vendor/video.min.js"></script>
+<script>
+  const p = new URLSearchParams(location.search);
+  window.__lecteur = { erreurs: [] };
+  const joueur = window.__joueur = videojs('v', { muted: true, html5: { vhs: { overrideNative: true }, nativeAudioTracks: false, nativeVideoTracks: false } });
+  joueur.on('error', () => window.__lecteur.erreurs.push(String(joueur.error() && joueur.error().message)));
+  joueur.src({ src: p.get('flux') || '/medias/hls-separe/master.m3u8', type: 'application/x-mpegURL' });
+</script>
+</html>

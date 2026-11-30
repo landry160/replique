@@ -25,10 +25,23 @@
     decoder(echantillons) {
       if (!this.ok) return;
       for (const e of echantillons) {
+        // Saut dans le temps (on a avancé dans la vidéo, Réplique allumée en cours de route, rupture du flux) : le
+        // décodeur de Chrome date sa sortie à la suite de la précédente, sans voir le saut (mesuré le 30 nov. : son de
+        // 44 s rangé à 8 s, donc « dans le passé », jamais transcrit). Un décodeur neuf repart de la bonne heure ;
+        // l'ancien finit sa propre suite.
+        if (this.suivant !== undefined && Math.abs(e.temps - this.suivant) > 0.05) this.nouvelleSuite();
         try {
           this.d.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(e.temps * 1e6), duration: Math.max(1, Math.round(e.duree * 1e6)), data: e.donnees }));
         } catch (err) { this.ok = false; if (this.surErreur) this.surErreur(err); return; }
+        this.suivant = e.temps + e.duree;
       }
+    }
+    nouvelleSuite() {
+      const ancien = this.d;
+      try { ancien.flush().then(() => ancien.close(), () => {}); } catch (e) { /* déjà fermé */ }
+      this.d = new AudioDecoder({ output: (ad) => this.sortie(ad), error: (e) => { this.ok = false; if (this.surErreur) this.surErreur(e); } });
+      this.d.configure(this.config);
+      this.suites = (this.suites || 1) + 1;
     }
     sortie(ad) {
       try {

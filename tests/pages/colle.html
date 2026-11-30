@@ -17,6 +17,19 @@
   window.__lecteur = { erreurs: [], sonCharge: 0 };
   const lire = (u) => fetch(u).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b));
   const nom = (i) => 'seg' + String(i).padStart(3, '0') + '.m4s';
+  // Met à zéro l'heure de début (tfdt) de chaque piste d'un morceau MP4 (moof > traf > tfdt)
+  const u32 = (u, q) => ((u[q] << 24) | (u[q + 1] << 16) | (u[q + 2] << 8) | u[q + 3]) >>> 0;
+  const typeA = (u, q) => String.fromCharCode(u[q + 4], u[q + 5], u[q + 6], u[q + 7]);
+  function dateDeZero(u) {
+    const parcourir = (debut, fin, f) => { for (let q = debut; q + 8 <= fin;) { const n = u32(u, q); if (n < 8) return; f(q, typeA(u, q), q + n); q += n; } };
+    parcourir(0, u.length, (q, t, fin) => {
+      if (t !== 'moof') return;
+      parcourir(q + 8, fin, (q2, t2, fin2) => {
+        if (t2 !== 'traf') return;
+        parcourir(q2 + 8, fin2, (q3, t3) => { if (t3 === 'tfdt') u.fill(0, q3 + 12, q3 + (u[q3 + 8] === 1 ? 20 : 16)); });
+      });
+    });
+  }
   const ajouter = (sb, octets) => new Promise((ok, ko) => { sb.addEventListener('updateend', ok, { once: true }); sb.addEventListener('error', ko, { once: true }); sb.appendBuffer(octets); });
   const ms = new MediaSource();
   v.src = URL.createObjectURL(ms);
@@ -24,6 +37,13 @@
     try {
       const image = ms.addSourceBuffer('video/mp4; codecs="vp09.00.10.08"');
       const son = ms.addSourceBuffer('audio/mp4; codecs="opus"');
+      // ?sequence=1 : le tampon du son en mode « sequence », et chaque morceau daté de zéro (le navigateur les range
+      // à la suite) : les heures écrites dans les morceaux ne disent plus leur place dans la vidéo
+      const sequence = p.get('sequence') === '1';
+      if (sequence) son.mode = 'sequence';
+      // ?ruptures=1 : comme Video.js sur un flux à ruptures (vu sur le vrai Chrome le 30 nov.) : chaque morceau daté de
+      // zéro, et le lecteur règle le décalage du tampon (timestampOffset) avant chaque envoi
+      const ruptures = p.get('ruptures') === '1';
       const base = '/medias/hls-separe/';
       // L'image : tout de suite (ce n'est pas elle qu'on regarde)
       await ajouter(image, await lire(base + 'video/init.mp4'));
@@ -34,6 +54,8 @@
       const suite = async () => {
         while (i < N && (!son.buffered.length || son.buffered.end(son.buffered.length - 1) - v.currentTime < avance)) {
           const seg = await lire(base + 'audio/' + nom(i));
+          if (sequence || ruptures) dateDeZero(seg);
+          if (ruptures) son.timestampOffset = i * DUREE;
           const tout = new Uint8Array(entete.length + seg.length);
           tout.set(entete, 0); tout.set(seg, entete.length);
           await ajouter(son, tout);

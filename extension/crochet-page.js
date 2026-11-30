@@ -64,9 +64,28 @@
     };
   }
 
+  // Où le navigateur a vraiment rangé un morceau (ce que le tampon a gagné) : un lecteur en mode « sequence », ou dont
+  // les morceaux repartent de zéro, ne le dit pas dans ses heures (vu le 30 nov. : son décodé, mais daté dans le passé)
+  const plages = (sb) => { try { const b = sb.buffered, r = []; for (let i = 0; i < b.length; i++) r.push([b.start(i), b.end(i)]); return r; } catch (e) { return null; } };
+  const gagne = (avant, apres) => {
+    if (!avant || !apres) return null;
+    let debut = Infinity, fin = -Infinity;
+    for (const [a, b] of apres) {
+      // la partie de [a, b] qui n'était pas déjà là
+      let x = a;
+      for (const [c, d] of avant) if (c <= x + 0.01 && d > x) x = d;
+      if (x < b - 0.01) { debut = Math.min(debut, x); fin = Math.max(fin, b); }
+    }
+    return debut < fin ? { debut, fin } : null;
+  };
   const ajouterDonnees = SB.prototype.appendBuffer;
   SB.prototype.appendBuffer = function (donnees) {
-    try { copier(this, donnees); } catch (e) { /* jamais bloquer le lecteur */ }
+    let m = null;
+    try { m = copier(this, donnees); } catch (e) { /* jamais bloquer le lecteur */ }
+    if (m) {
+      const sb = this, avant = plages(sb);
+      try { sb.addEventListener('updateend', () => { try { m.place = gagne(avant, plages(sb)); } catch (e) { /* rien */ } if (m.attendPlace) { m.attendPlace = false; envoyer(m); } }, { once: true }); } catch (e) { /* rien */ }
+    }
     return ajouterDonnees.apply(this, arguments);
   };
 
@@ -87,9 +106,11 @@
     let decalage = 0;
     try { decalage = sb.timestampOffset || 0; } catch (e) { /* tampon retiré */ }
     const m = { kind: 'data', id: f.id, init: avecInit, offset: decalage, bytes: u8.slice().buffer };
-    if (colle && !port && !sonSeul && !garderTout) { f.init = m; f.recents = []; f.tronque = false; return; }
+    if (colle && !port && !sonSeul && !garderTout) { f.init = m; f.recents = []; f.tronque = false; return m; }
     if (estInit) { f.init = m; f.recents = []; f.tronque = false; }
-    if (port) envoyer(m);
+    // Un morceau de son part une fois rangé par le navigateur (sa vraie place) ; un en-tête seul, tout de suite
+    // (WebM, comme YouTube : tout de suite, son flux se recolle dans l'ordre des envois)
+    if (port) { if (estInit || /webm/i.test(f.mime)) envoyer(m); else m.attendPlace = true; }
     else if (!estInit) {
       f.recents.push(m);
       // Trop de mémoire : on oublie les plus anciens, et on le note (le flux WebM devra être resynchronisé)
@@ -98,6 +119,7 @@
       let total = 0;
       for (let i = f.recents.length - 1; i >= 0; i--) { total += f.recents[i].bytes ? f.recents[i].bytes.byteLength : 0; if (total > plafond) { f.recents.splice(0, i + 1); f.tronque = true; break; } }
     }
+    return m;
   }
 
   // Le lecteur coupe le flux (saut dans la vidéo, changement de qualité) : le prochain morceau repart d'une frontière

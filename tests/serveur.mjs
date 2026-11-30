@@ -17,7 +17,11 @@ const DOSSIERS = {
   '/medias/': join(ici, 'medias'),
   '/ext/': join(racine, 'extension'),
 };
-const FICHIERS = { '/vendor/hls.min.js': join(racine, 'node_modules', 'hls.js', 'dist', 'hls.min.js') };
+const FICHIERS = {
+  '/vendor/hls.min.js': join(racine, 'node_modules', 'hls.js', 'dist', 'hls.min.js'),
+  // Video.js et son moteur HLS (VHS) : le lecteur le plus répandu des sites de vidéos (celui du site de séries du 30 nov.)
+  '/vendor/video.min.js': join(racine, 'node_modules', 'video.js', 'dist', 'video.min.js'),
+};
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.m3u8': 'application/vnd.apple.mpegurl',

@@ -794,6 +794,11 @@
     }
     fragment(f, m) {
       const ech = STP.fmp4.lireFragment(octetsDe(m.bytes), f.info, m.offset || 0);
+      // La vraie place du morceau, vue par le navigateur, prime sur l'heure écrite dedans (règle : STP.fmp4.placer)
+      const p = m.place, lue = ech.length ? ech[0].temps : null;
+      STP.fmp4.placer(ech, p);
+      // Pour le diagnostic (vu le 30 nov. : son décodé, mais aucun extrait envoyé) : heure lue, heure retenue, place, vidéo
+      if (ech.length) this.journal.dernierMorceau = { lue: +lue.toFixed(2), heure: +ech[0].temps.toFixed(2), place: p ? +p.debut.toFixed(2) : null, video: +this.video.currentTime.toFixed(1) };
       if (ech.length) f.decodeur.decoder(ech); else this.journal.fragmentsVides = (this.journal.fragmentsVides || 0) + 1;
     }
     pcm(t, sr, mono) {
@@ -1487,7 +1492,9 @@
       fichier: f ? { repliques: f.repliques.taille, echelle: f.echelle || 1, decalage: +reglages.decalage || 0, trouve: !!f.trouve, souvenir: !!f.souvenir, memorise: !!f.memorise } : null,
       recalage: C.recalage ? C.recalage.debogage() : null,
       recherche: r ? { etat: r.etat, essais: r.essais, annee: !!r.titre.annee, episode: !!r.titre.saison } : null,
-      preEcoute: C.pre ? (({ bonjour, pcmRecu, enVol, journal, fiches, avance, couverts }) => ({ bonjour, pcmRecu, enVol, journal, fiches: fiches.map((x) => ({ mime: x.mime, etat: x.etat, codec: x.codec })), avance, couverts: couverts.length }))(C.pre.debogage()) : null,
+      preEcoute: C.pre ? (({ bonjour, pcmRecu, enVol, journal, fiches, avance, couverts, suites }) => ({ bonjour, pcmRecu, enVol, journal, fiches: fiches.map((x) => ({ mime: x.mime, etat: x.etat, codec: x.codec })), avance, couverts: couverts.length,
+        // où est le son décodé, comparé à la vidéo (temps) : du son « dans le passé » n'est jamais envoyé
+        son: suites.length ? { debut: suites[0][0], fin: suites[suites.length - 1][1], suites: suites.length } : null }))(C.pre.debogage()) : null,
       preEcouteFin: C.finPreEcoute || null,
       ia: { repliques: C.ia.taille },
       traductions: { ...T },
