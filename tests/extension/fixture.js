@@ -47,6 +47,9 @@ export const test = base.extend({
       await new Promise((ok) => setTimeout(ok, 100));
     }
     if (!sw) throw new Error('Le service de fond de l’extension ne répond pas (15 s).');
+    // Garde-fou : aucun test n'appelle les vrais Groq ou OpenSubtitles, même sans le préciser (un test peut viser
+    // une autre fausse adresse, comme /groq-lent/). « Copier le diagnostic » fait un essai de Groq depuis le 30 nov.
+    await sw.evaluate((v) => chrome.storage.local.set(v), { apiBase: FAUSSE_API, apiOpenSubtitles: SERVEUR + '/opensubtitles/api/v1' });
     await use(sw);
   },
   page: async ({ context }, use) => {

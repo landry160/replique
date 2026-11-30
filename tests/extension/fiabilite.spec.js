@@ -67,5 +67,8 @@ test('Diagnostic : copié depuis le panneau, sans texte, ni nom de fichier, ni a
   const d = JSON.parse(copie);
   expect(d).toMatchObject({ site: '127.0.0.1', mode: 'fichier', cles: { groq: true, opensubtitles: false }, fichier: { repliques: 16 } });
   expect(d.replique).toMatch(/^\d+\.\d+\.\d+$/);
+  // Un essai réel de Groq (phrase fixe) : il dit quels modèles répondent encore (défaut du 30 nov. : modèles coupés)
+  expect(d.groq).toMatchObject({ cle: true, essai: { traduction: { ok: true, modele: 'openai/gpt-oss-120b' }, ponctuation: { ok: true, modele: 'openai/gpt-oss-20b' } } });
+  expect(d.traductions).toEqual({ groq: 0, chrome: 0, echecs: 0, dernierGroq: null, dernierChrome: null });
   for (const interdit of ['mon-fichier-prive', 'Film Secret', '/pages/webm.html', REPLIQUES_SRT[0].texte, REPLIQUES_SRT[5].texte, 'gsk_test']) expect(copie).not.toContain(interdit);
 });

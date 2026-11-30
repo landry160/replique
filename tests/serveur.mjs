@@ -112,12 +112,47 @@ function langueEntendue(chemin, imposee) {
   return 'english';
 }
 
+// Modèles du faux Groq, comme le vrai au 30 nov. 2026 (doc : rate-limits, deprecations) : les Llama 3.x sont coupés
+// depuis le 16 août 2026 et répondent « model_decommissioned » ; un nom inconnu, « model_not_found ». Le faux Groq
+// acceptait tout modèle : c'est ce qui avait caché que la traduction et la ponctuation ne marchaient plus (30 nov.).
+// POST /__groq règle : retires (modèles coupés en plus), limites ({ modèle: secondes } → 429 + retry-after),
+// refuseSchema (une demande avec json_schema est refusée, 400), oublier (numéros de lignes que la traduction « oublie »,
+// comme un vrai modèle qui fusionne deux lignes). Remis à zéro avec le journal.
+const MODELES_ACTIFS = ['whisper-large-v3-turbo', 'whisper-large-v3', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+const MODELES_COUPES = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+const GROQ_DEFAUT = () => ({ retires: [], limites: {}, refuseSchema: false, oublier: [] });
+let groq = GROQ_DEFAUT();
+function refusModele(res, modele) {
+  const m = String(modele || '');
+  if (MODELES_COUPES.includes(m) || groq.retires.includes(m)) {
+    journal.push({ type: 'groq-modele-coupe', quand: Date.now(), modele: m });
+    json(res, 400, { error: { message: 'The model `' + m + '` has been decommissioned and is no longer supported. Please refer to https://console.groq.com/docs/deprecations for a recommendation on which model to use instead.', type: 'invalid_request_error', code: 'model_decommissioned' } });
+    return true;
+  }
+  if (!MODELES_ACTIFS.includes(m)) {
+    journal.push({ type: 'groq-modele-inconnu', quand: Date.now(), modele: m });
+    json(res, 404, { error: { message: 'The model `' + m + '` does not exist or you do not have access to it.', type: 'invalid_request_error', code: 'model_not_found' } });
+    return true;
+  }
+  if (groq.limites[m]) {
+    journal.push({ type: 'groq-limite', quand: Date.now(), modele: m });
+    res.writeHead(429, { 'Content-Type': 'application/json', 'retry-after': String(groq.limites[m]) }).end(JSON.stringify({ error: { message: 'Rate limit reached for model `' + m + '`: tokens per day (TPD)', type: 'tokens', code: 'rate_limit_exceeded' } }));
+    return true;
+  }
+  return false;
+}
+
 async function fausseApi(req, res, chemin) {
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST' }).end(); return; }
   if (req.headers.authorization !== 'Bearer gsk_test') { json(res, 401, { error: { message: 'Invalid API Key', code: 'invalid_api_key' } }); return; }
-  if (chemin.endsWith('/models')) { json(res, 200, { data: [{ id: 'whisper-large-v3-turbo' }, { id: 'llama-3.3-70b-versatile' }] }); return; }
+  if (chemin.endsWith('/models')) {
+    journal.push({ type: 'groq-liste', quand: Date.now() });
+    json(res, 200, { object: 'list', data: MODELES_ACTIFS.filter((m) => !groq.retires.includes(m)).map((id) => ({ id, object: 'model', active: true })) });
+    return;
+  }
   if (chemin.endsWith('/audio/transcriptions')) {
     const champs = lireMultipart(await lireCorps(req), req.headers['content-type']);
+    if (refusModele(res, champs.model)) return;
     // /groq-lent/ : les deux premières transcriptions ne répondent jamais (un appel bloqué ne doit pas figer la pré-écoute)
     // /groq-limite/ : chaque transcription tombe sur la limite du jour (Groq demande d'attendre 2 h)
     if (chemin.startsWith('/groq-lent/') && appelsLents++ < 2) { journal.push({ type: 'transcription-bloquee', quand: Date.now() }); return; }
@@ -136,6 +171,20 @@ async function fausseApi(req, res, chemin) {
   }
   if (chemin.endsWith('/chat/completions')) {
     const corps = JSON.parse((await lireCorps(req)).toString('utf8') || '{}');
+    if (refusModele(res, corps.model)) return;
+    // Comme le vrai : réglages de raisonnement de GPT-OSS seulement ; schéma JSON « strict » complet
+    const rf = corps.response_format || {};
+    const forme = rf.type === 'json_schema' ? 'schema' : rf.type === 'json_object' ? 'json' : 'texte';
+    if (forme === 'schema' && (groq.refuseSchema || !rf.json_schema || !rf.json_schema.schema)) {
+      journal.push({ type: 'groq-refus', quand: Date.now(), modele: corps.model });
+      json(res, 400, { error: { message: '`response_format.json_schema` is not supported with this model', type: 'invalid_request_error', code: 'invalid_request_error' } });
+      return;
+    }
+    if ('reasoning_effort' in corps && (!/gpt-oss/.test(corps.model) || !['low', 'medium', 'high'].includes(corps.reasoning_effort))) {
+      json(res, 400, { error: { message: '`reasoning_effort` is not supported with this model', type: 'invalid_request_error' } });
+      return;
+    }
+    const reglage = { forme, raisonnement: corps.reasoning_effort || null, raisonnementRendu: corps.include_reasoning !== false, strict: forme === 'schema' ? !!rf.json_schema.strict : null };
     const dernier = [...(corps.messages || [])].reverse().find(m => m.role === 'user');
     let demande = {}; try { demande = JSON.parse(dernier?.content || '{}'); } catch { /* texte libre */ }
     if (demande.ponctuer) {
@@ -149,13 +198,14 @@ async function fausseApi(req, res, chemin) {
       let texte = mots.join(' ').replace('neuf heures', '21 h');
       texte = texte.charAt(0).toUpperCase() + texte.slice(1) + (/^est-ce/i.test(texte) ? ' ?' : '.');
       await new Promise((ok) => setTimeout(ok, 400));
-      journal.push({ type: 'ponctuation', quand: Date.now(), modele: corps.model, langue: demande.langue || null, texte });
+      journal.push({ type: 'ponctuation', quand: Date.now(), modele: corps.model, langue: demande.langue || null, texte, ...reglage });
       json(res, 200, { choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ texte }) }, finish_reason: 'stop' }] });
       return;
     }
-    // Même nombre de mots que l'original (« [fr]Réplique entendue 1. »)
-    const lignes = (demande.lignes || []).map(l => `[${demande.cible || '?'}]${l}`);
-    journal.push({ type: 'traduction', quand: Date.now(), lignes: lignes.length, modele: corps.model, cible: demande.cible || null });
+    // Même nombre de mots que l'original (« [fr]Réplique entendue 1. »), chaque ligne avec son numéro
+    const recues = (demande.lignes || []).map((l, i) => (typeof l === 'string' ? { n: i + 1, texte: l } : l));
+    const lignes = recues.filter(l => !groq.oublier.includes(l.n)).map(l => ({ n: l.n, texte: `[${demande.cible || '?'}]${l.texte}` }));
+    journal.push({ type: 'traduction', quand: Date.now(), lignes: lignes.length, modele: corps.model, cible: demande.cible || null, numerotees: recues.every((l, i) => l.n === i + 1), ...reglage });
     json(res, 200, { choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ lignes }) }, finish_reason: 'stop' }] });
     return;
   }
@@ -249,7 +299,8 @@ export function demarrer(port = PORT) {
       const url = new URL(req.url, 'http://x');
       const chemin = decodeURIComponent(url.pathname);
       if (chemin === '/__sante') { res.writeHead(200).end('ok'); return; }
-      if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; appelsLents = 0; } json(res, 200, copie); return; }
+      if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; appelsLents = 0; groq = GROQ_DEFAUT(); } json(res, 200, copie); return; }
+      if (chemin === '/__groq' && req.method === 'POST') { groq = { ...GROQ_DEFAUT(), ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (/^\/groq(-nn|-en|-lent|-limite)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
       if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }

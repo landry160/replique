@@ -9,8 +9,8 @@ Une extension pour **Chrome, Edge et Firefox** qui met des sous-titres **frança
 | Source du texte | Comment | À l'heure ? |
 |---|---|---|
 | **Un fichier** `.srt` ou `.vtt` | choisi dans le panneau, ou glissé directement sur la vidéo ; **mal calé, il se recale tout seul sur la voix** | oui, à la milliseconde ; recalé au centième, ou à la main au dixième de seconde |
-| **L'IA écoute, gratuit** | la reconnaissance vocale de Chrome écoute le son de la vidéo (même en sourdine) ; traduction intégrée de Chrome ; **ponctuation** : majuscule et « ? » aux questions tout de suite, puis la vraie ponctuation de Llama (Groq) si une clé est enregistrée | le texte arrive juste après la voix, et défile ligne par ligne |
-| **L'IA écoute, précis** | la **pré-écoute** lit le son que le lecteur a déjà chargé (MP4 fragmenté **ou WebM, celui de YouTube**), Whisper (Groq) l'écrit avec la ponctuation, Llama (Groq) le traduit | **oui** : le texte est prêt 20 à 35 s avant la réplique |
+| **L'IA écoute, gratuit** | la reconnaissance vocale de Chrome écoute le son de la vidéo (même en sourdine) ; traduction intégrée de Chrome ; **ponctuation** : majuscule et « ? » aux questions tout de suite, puis la vraie ponctuation de GPT-OSS (Groq) si une clé est enregistrée | le texte arrive juste après la voix, et défile ligne par ligne |
+| **L'IA écoute, précis** | la **pré-écoute** lit le son que le lecteur a déjà chargé (MP4 fragmenté **ou WebM, celui de YouTube**), Whisper (Groq) l'écrit avec la ponctuation, GPT-OSS (Groq) le traduit | **oui** : le texte est prêt 20 à 35 s avant la réplique |
 
 En mode précis, tant que rien n'est prêt (démarrage, saut dans la vidéo), l'écoute gratuite prend le relais sans rien dire. La langue du film n'est imposée à Whisper qu'une fois confirmée par plusieurs extraits : une intro musicale « entendue » dans une autre langue ne fait plus rien traduire.
 
@@ -55,8 +55,8 @@ Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne,
 
 | Paquet | Pour | Installer |
 |---|---|---|
-| `dist/replique-0.7.3-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
-| `dist/replique-0.7.3-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
+| `dist/replique-0.7.4-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
+| `dist/replique-0.7.4-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
 
 C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
 
@@ -98,20 +98,21 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 - le recalage automatique sur un vrai film (musique, bruitages) avec un `.srt` décalé ;
 - les raccourcis clavier dans le vrai Chrome (Alt+Maj+R sur une vidéo en cours) ;
 - le style Signature et le mot allumé sur de vraies vidéos (lisibilité sur une image claire, rythme) ;
-- la vraie ponctuation de Llama en écoute directe, avec ta vraie clé Groq ;
+- la vraie ponctuation de GPT-OSS en écoute directe, avec ta vraie clé Groq ;
 - l'écoute gratuite dans l'extension, sur une vraie vidéo.
 
 ## Ce qui est prouvé
 
 **Dans le vrai Google Chrome** (`npm run preuves`, demande Chrome et Internet) :
 - la reconnaissance vocale gratuite de Chrome accepte le son d'une vidéo, sans demander le micro, et **même quand la vidéo est en sourdine** ;
-- le son **AAC** chargé en avance par un lecteur de streaming (hls.js) se décode **avant la lecture**, à 0,03 s près de l'heure réelle de chaque réplique.
+- le son **AAC** chargé en avance par un lecteur de streaming (hls.js) se décode **avant la lecture**, à 0,03 s près de l'heure réelle de chaque réplique ;
+- la reconnaissance gratuite écoute aussi une vidéo **dans le cadre d'un autre site** (lecteur intégré), sans permission micro donnée au cadre : mêmes phrases que la page seule (30 novembre).
 
 **Sur le vrai YouTube** (diagnostic du 24 novembre, Chromium de Playwright) : la pré-écoute lit le son WebM/Opus de YouTube et prépare les sous-titres 20 à 60 s avant la voix.
 
 **Dans le vrai Firefox Developer Edition 162** (`npm run test:firefox`, 9 tests) : le paquet `.xpi` s'installe ; un fichier `.srt` s'affiche au bon moment, style Signature et police Inter ; un fichier en retard se recale tout seul, avant la première réplique (pré-écoute) et pendant la lecture (vidéo simple) ; avec une clé Groq, la pré-écoute prépare les sous-titres avant la voix ; sans clé ni fichier, rien ne s'allume pour rien et le panneau propose la clé ; lecteur intégré d'un autre site : bon site retenu, raccourci transmis jusqu'au cadre ; avec une clé OpenSubtitles, le fichier d'un film est trouvé tout seul et recalé.
 
-**L'extension elle-même** (`npm test`, 82 tests, Chromium de Playwright avec une fausse API de Groq) :
+**L'extension elle-même** (`npm test`, 96 tests, Chromium de Playwright avec une fausse API de Groq) :
 - s'allume toute seule sur une vidéo qui joue avec le son ; pas sur un aperçu muet (sauf s'il retrouve le son) ; jamais sur un site éteint par la personne, ni quand le réglage général est coupé ; langue du film reconnue d'après le titre ;
 - fichier `.srt` au bon moment (à la milliseconde), décalage, texte posé en bas de la vidéo et qui monte au-dessus des commandes ;
 - style Signature par défaut : une seule plaque pour les deux lignes, liseré cuivré, police Inter bien chargée par la page ; « Sur fond » aux lignes collées ; « Contour » ;
@@ -121,7 +122,10 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 - fichier glissé sur la vidéo ;
 - **lecteurs « à ombre »** (shadow DOM, comme Internet Archive) : vidéo trouvée même créée après coup, Réplique s'allume à la lecture, fichier affiché au bon moment ;
 - **fiabilité face à Groq** : deux appels qui ne répondent jamais sont abandonnés après un délai, puis refaits, et la pré-écoute continue ; la limite du jour est annoncée avec son heure de reprise (pas « 60 s » en boucle), l'écoute gratuite prend le relais, et l'alerte n'est plus effacée par « préparation » ;
-- **diagnostic** : « Copier le diagnostic » (réglages fins) donne l'état de Réplique sans texte, nom de fichier, adresse ou titre de page, ni clé ;
+- **diagnostic** : « Copier le diagnostic » (réglages fins) donne l'état de Réplique sans texte, nom de fichier, adresse ou titre de page, ni clé, avec un essai réel de Groq (une phrase fixe) qui dit quels modèles répondent ; il se copie même sans vidéo ;
+- **modèles de Groq** (le faux Groq répond comme le vrai : un modèle coupé, « decommissioned » ; un inconnu, « not found ») : traduction par GPT-OSS 120B et ponctuation par GPT-OSS 20B, réponse imposée par un schéma strict, raisonnement court et pas renvoyé ; un modèle absent de la liste de Groq n'est essayé qu'en dernier recours ; coupé en cours de route, la liste est relue et le suivant prend, puis directement lui ; limite du jour d'un modèle : le suivant ; tous à leur limite : l'attente la plus courte est dite ; demande refusée : refaite sous la forme simple, gardée ensuite ; une ligne oubliée par le modèle ne décale pas les autres ; Whisper turbo coupé : Whisper large v3 ; l'alerte « Traduction indisponible » s'en va quand la traduction remarche ;
+- **lecteur remplacé par le site** (autre épisode, autre lecteur) : l'ancien cadre dit adieu, le panneau et « Copier le diagnostic » visent le nouveau ; un cadre disparu sans prévenir n'est cru ni par le panneau ni par les raccourcis ;
+- **pré-écoute allumée en cours de lecture**, image et son mélangés : pas d'abandon quand le lecteur a déjà tout chargé (l'écoute en direct couvre l'attente), et la pré-écoute prend la suite qu'il charge ;
 - **deux langues à la fois** : fichier anglais, sa traduction française au-dessus (traduite par lots de 30 au plus), retirée par l'interrupteur, réglage retenu ; pré-écoute traduite : la phrase d'origine au-dessus, sans traduction vers l'anglais ; sans traduction possible, le panneau le dit et la réplique reste ;
 - **chaque film se souvient** : fichier déposé et recalé, retrouvé tout seul au retour sur le film (même décalage, bon texte au bon moment) ; un décalage réglé à la main gardé tel quel, sans recalage par-dessus ; un fichier d'OpenSubtitles retenu seulement une fois calé (jamais un candidat écarté), et retrouvé sans nouvelle recherche ; sous-titres passés en anglais : le fichier français laissé de côté ; 40 films au plus ; « Oublier ce film » efface tout ;
 - **fichier trouvé tout seul (OpenSubtitles)** : titre de la page nettoyé (« Mon Film (2019) - Regarder en VF »), recherche dans la langue des sous-titres ; le fichier le plus téléchargé mais sans rapport avec le film est écarté par la voix, le suivant est calé à 0,05 s près ; jamais une traduction automatique ; pas de recherche sans clé ni pour une vidéo courte ; limite de téléchargements : un seul essai, dit clairement ; deux démarrages pendant la recherche partagent la même réponse ; sous-titres passés en anglais : nouveau fichier anglais ; la clé se vérifie et s'enregistre dans le panneau ;
@@ -136,22 +140,22 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 - pré-écoute (son à part, son mélangé à l'image, **son WebM coupé n'importe où comme sur YouTube**) : chaque sous-titre commence **à 0,01 s de la voix** et il est prêt **avant** ; jamais de silence envoyé à Whisper ; extraits de 14 s au plus ; **son qui arrive en continu par petits bouts** (comme sur YouTube) : des extraits de 4 s et plus, jamais des miettes d'une seconde ;
 - pré-écoute : le mot prononcé s'allume au bon moment, en avançant, en reculant et avec un décalage ; jamais sur un texte traduit ;
 - traduction anglais → français en mode précis, Whisper reconnaissant seul la langue ;
-- écoute directe (avec une fausse reconnaissance vocale qui dicte des phrases connues) : majuscule, « ? » aux questions, « . » ailleurs ; avec une clé, la ponctuation de Llama remplace la version rapide à la même place, sans changer un mot, avec l'espace fine du français (« soir ? ») ; une réponse qui change des mots (« neuf heures » → « 21 h ») est refusée ; seuls les mots nouveaux apparaissent en fondu ;
+- écoute directe (avec une fausse reconnaissance vocale qui dicte des phrases connues) : majuscule, « ? » aux questions, « . » ailleurs ; avec une clé, la ponctuation de GPT-OSS remplace la version rapide à la même place, sans changer un mot, avec l'espace fine du français (« soir ? ») ; une réponse qui change des mots (« neuf heures » → « 21 h ») est refusée ; seuls les mots nouveaux apparaissent en fondu ;
 - sans clé Groq : message clair et écoute gratuite à la place ;
 - unités : `.srt`/`.vtt`, deux lignes de 42 caractères, défilement ligne par ligne, ponctuation et questions en français et en anglais (« whatever » n'est pas une question), typographie française, heure de chaque mot d'après Whisper, langue devinée d'un titre, phrases inventées par Whisper écartées (« Sous-titres réalisés para la communauté d'Amara.org »), MP4 fragmenté AAC et Opus, WebM par morceaux de 13 octets, son à 16 kHz.
 
 **Les tests attrapent vraiment les erreurs** : des défauts posés exprès dans le code (millièmes ignorés, décalage à l'envers, texte hors du plein écran, silence envoyé à Whisper, traduction sautée, WebM mal recollé, aperçu muet allumé, une plaque par ligne en Signature, mot allumé en retard, ponctuation de Groq ignorée, « ? » détaché de son mot, extraits en miettes, recalage sans affinage, vitesse ignorée, main de la personne écrasée, raccourci à l'envers, pastille décalée, ZIP corrompu…) font échouer le bon test.
 
-**Pas couvert par les tests automatiques** : la vraie reconnaissance gratuite *dans l'extension* (le Chromium de Playwright n'a pas le service vocal de Google, et Chrome n'accepte plus le chargement d'extension en ligne de commande), la traduction intégrée de Chrome (modèle à télécharger), la vraie API de Groq (aucune clé dans les tests), le français parlé (pas de voix française de synthèse sur le poste), et le remplacement de la ponctuation après plus de 240 mots d'affilée sans pause.
+**Pas couvert par les tests automatiques** : la vraie reconnaissance gratuite *dans l'extension* (le Chromium de Playwright n'a pas le service vocal de Google, et Chrome n'accepte plus le chargement d'extension en ligne de commande), la traduction intégrée de Chrome (modèle à télécharger), la vraie API de Groq (aucune clé dans les tests : l'essai de « Copier le diagnostic » la vérifie avec ta clé), le français parlé (pas de voix française de synthèse sur le poste), et le remplacement de la ponctuation après plus de 240 mots d'affilée sans pause.
 
 ## Commandes
 
 ```bash
 npm install          # Playwright 1.56.1 et hls.js (tests seulement : l'extension n'a aucune dépendance)
 npm run medias       # fabrique les vidéos de test (voix de synthèse Windows + ffmpeg) dans tests/medias
-npm test             # 82 tests de l'extension (Chromium)
+npm test             # 96 tests de l'extension (Chromium)
 npm run test:firefox # 9 tests dans le vrai Firefox Developer Edition (piloté par WebDriver BiDi)
-npm run preuves      # 3 preuves dans le vrai Google Chrome
+npm run preuves      # 4 preuves dans le vrai Google Chrome
 npm run paquet       # les deux paquets à télécharger : -chrome-edge.zip et -firefox.xpi (avec LISEZ-MOI.txt)
 npm run signer       # fait signer le .xpi par Mozilla (clés d'API hors du dépôt) ; -- --publier : l'ajoute à la version GitHub
 npm run serveur      # serveur de test à la main : http://127.0.0.1:4791/pages/hls.html
@@ -167,7 +171,7 @@ extension/
   crochet-page.js    dans la page : garde une copie du son que le lecteur charge en avance (Media Source Extensions)
   contenu.js         trouve la vidéo, s'allume tout seul, affiche le texte (styles, mot allumé, plein écran), écoute gratuite et sa ponctuation, pré-écoute, recalage d'un fichier, raccourcis
   lib/               .srt/.vtt, répliques, heure des mots et défilement, typographie et ponctuation, MP4 fragmenté, WebM en continu, décodage WebCodecs et son à 16 kHz, recalage sur la voix (recalage.js)
-  fond.js            appels à Groq (Whisper 18 par minute au plus ; Llama pour traduire et ponctuer, 25 ponctuations par minute au plus), traduction intégrée, état des onglets, raccourcis clavier
+  fond.js            appels à Groq (Whisper 18 par minute au plus ; GPT-OSS pour traduire et ponctuer, 25 ponctuations par minute au plus ; pour chaque usage, le premier modèle que Groq propose encore, et le suivant s’il en coupe un), traduction intégrée, état des onglets, raccourcis clavier
   traduction.*       document hors écran pour la traduction intégrée de Chrome
   panneau.*          le panneau qui s'ouvre avec l'icône (identité cuivre de Verbe)
   polices/           Inter (licence OFL), la police de Verbe
@@ -189,7 +193,7 @@ Aucune vidéo n'est gardée. Les sous-titres de chaque film (le fichier et son d
 - **Pré-écoute** : lecteurs qui chargent du MP4 fragmenté ou du WebM (AAC, Opus, Vorbis), soit la plupart des sites. Sinon, l'écoute en direct prend le relais.
 - **Activée après le chargement**, sur un lecteur qui mélange image et son, la pré-écoute ne voit pas les 30 premières secondes déjà chargées : l'écoute gratuite les couvre. Les visites suivantes du site, elle les voit.
 - Les extraits envoyés à Whisper font de 4 à 14 s et sont coupés au moment le plus calme : sans aucun silence, un mot peut être coupé en deux.
-- **Écoute directe sans clé** : la ponctuation se limite à la majuscule, au « ? » des questions qui commencent par un mot de question (« est-ce que », « pourquoi », « what »…) et au point. Avec une clé Groq, Llama remet la vraie ponctuation environ une demi-seconde après la fin de la phrase.
+- **Écoute directe sans clé** : la ponctuation se limite à la majuscule, au « ? » des questions qui commencent par un mot de question (« est-ce que », « pourquoi », « what »…) et au point. Avec une clé Groq, GPT-OSS remet la vraie ponctuation environ une demi-seconde après la fin de la phrase.
 - Le mot allumé n'existe qu'en pré-écoute (Whisper donne l'heure de chaque mot) et sans traduction.
 - Testé dans Chromium (tests automatiques), Chrome (preuves) et Firefox Developer Edition 162 (tests automatiques). Edge, Brave, Opera : même paquet que Chrome, pas encore essayés. Pas de Safari. Panneau en français seulement pour l'instant.
 - **Firefox** : l'écoute gratuite demande d'abord de télécharger le français et l'anglais depuis le panneau (Firefox 162 et plus ; jamais encore essayée sur un vrai film) ; pas de traduction intégrée (la traduction passe par Groq) ; le recalage pendant la lecture d'une vidéo simple demande Firefox 149 ou plus (avant, seul celui de la pré-écoute marche) ; chaque nouvelle version du .xpi doit être signée par Mozilla (addons.mozilla.org, « On your own ») avant de s'installer dans le Firefox ordinaire.

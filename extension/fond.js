@@ -1,9 +1,97 @@
-// Service de fond : appels à Groq (Whisper pour la parole, Llama pour la traduction),
+// Service de fond : appels à Groq (Whisper pour la parole, GPT-OSS pour la traduction et la ponctuation),
 // traduction intégrée de Chrome (document hors écran) et état des vidéos de chaque onglet pour le panneau.
 const API_DEFAUT = 'https://api.groq.com/openai/v1';
-const MODELE_PAROLE = 'whisper-large-v3-turbo';
-const MODELE_TRADUCTION = 'llama-3.3-70b-versatile';
 const NOMS = { fr: 'français', en: 'anglais' };
+
+// ---------- Modèles de Groq ----------
+// Groq retire des modèles (doc lue le 30 nov. 2026) : llama-3.3-70b-versatile (traduction) et llama-3.1-8b-instant
+// (ponctuation) sont coupés depuis le 16 août 2026. Chaque appel échouait en silence : la traduction retombait sur
+// celle de Chrome, ou sur le texte d'origine (« Traduction indisponible », vu le 30 nov.). Donc, pour chaque usage,
+// une liste dans l'ordre de préférence : le premier modèle que Groq propose encore (sa liste, relue une fois par
+// jour), puis le suivant si Groq dit qu'un modèle n'existe plus ou qu'il a atteint sa limite (chacun a la sienne).
+const MODELES = {
+  parole: ['whisper-large-v3-turbo', 'whisper-large-v3'],
+  traduction: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
+  ponctuation: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
+};
+const JOUR = 24 * 3600 * 1000;
+let modelesConnus = null;   // { api, ids: Set, quand }
+async function modelesDeGroq(cle, api, relire) {
+  const t = Date.now();
+  if (!relire && modelesConnus && modelesConnus.api === api && t - modelesConnus.quand < JOUR) return modelesConnus.ids;
+  if (!relire && !modelesConnus) {
+    const d = (await chrome.storage.local.get('modelesGroq')).modelesGroq;
+    if (d && d.api === api && Array.isArray(d.ids) && t - d.quand < JOUR) { modelesConnus = { api, ids: new Set(d.ids), quand: d.quand }; return modelesConnus.ids; }
+  }
+  try {
+    const r = await fetch(api + '/models', { headers: { Authorization: 'Bearer ' + cle }, signal: await delaiMax(15_000) });
+    if (!r.ok) return modelesConnus && modelesConnus.api === api ? modelesConnus.ids : null;
+    const ids = ((await r.json()).data || []).map((m) => m && m.id).filter(Boolean);
+    modelesConnus = { api, ids: new Set(ids), quand: t };
+    await chrome.storage.local.set({ modelesGroq: { api, ids, quand: t } });
+    return modelesConnus.ids;
+  } catch (e) { return modelesConnus && modelesConnus.api === api ? modelesConnus.ids : null; }
+}
+// D'abord ceux que la liste de Groq propose ; si elle n'en propose plus, on essaie quand même dans l'ordre (une liste
+// lue pendant un retrait passager ne doit pas couper la traduction pour la journée)
+async function modelePour(usage, cle, api, essayes) {
+  const ids = await modelesDeGroq(cle, api);
+  const restants = MODELES[usage].filter((m) => !essayes.has(m));
+  return (ids && restants.find((m) => ids.has(m))) || restants[0] || null;
+}
+// Ce que Groq a fait de chaque usage, pour le diagnostic : modèle utilisé, réussites, échecs, dernier échec (son code
+// et le message de Groq, qui ne contient rien de ce qu'on regarde)
+// (gardé dans la session du navigateur : le service de fond s'endort et se réveille souvent)
+let suiviLu = null;   // une seule lecture, partagée (deux notes rapprochées ne s'écrasent pas)
+const suiviGroq = () => suiviLu || (suiviLu = chrome.storage.session.get('suiviGroq').then((d) => d.suiviGroq || {}, () => ({})));
+function noter(usage, rep, modele) {
+  suiviGroq().then((tout) => {
+    const s = tout[usage] = tout[usage] || { ok: 0, echecs: 0 };
+    if (rep.ok) { s.ok++; s.modele = modele; } else { s.echecs++; s.dernier = rep.code; s.detail = String(rep.erreur || '').slice(0, 200); s.quand = Date.now(); }
+    chrome.storage.session.set({ suiviGroq: tout }).catch(() => {});
+  });
+}
+// Forme simple (JSON libre, sans réglage de raisonnement) : prise après un refus de Groq, pour la suite
+const formeSimple = {};
+
+// Un appel pour un usage : faire(modele, cle, api, simple) lance la requête. Le modèle suivant si celui-ci n'existe
+// plus ou a atteint sa limite ; une limite de quelques secondes sur tous, on attend une fois ; une demande refusée,
+// on la refait une fois sous la forme simple.
+async function appelGroq(usage, faire, options = {}) {
+  const { cle, api } = await config();
+  if (!cle) return { ok: false, code: 'cle', erreur: 'Ajoute ta clé Groq dans le panneau pour le mode précis.' };
+  const essayes = new Set();
+  let echec = null, attenteFaite = false;
+  for (let tour = 0; tour < 3 * MODELES[usage].length + 3; tour++) {
+    const m = await modelePour(usage, cle, api, essayes);
+    if (!m) {
+      // Tous essayés : une limite de quelques secondes (par minute) se patiente, une fois
+      if (options.attendre !== false && echec && echec.code === 'limite' && echec.attente <= 8 && !attenteFaite) {
+        attenteFaite = true; essayes.clear();
+        await new Promise((ok) => setTimeout(ok, echec.attente * 1000 + 200));
+        continue;
+      }
+      break;
+    }
+    essayes.add(m);
+    let r;
+    try { r = await faire(m, cle, api, !!formeSimple[usage]); }
+    catch (e) {
+      echec = tropLong(e) ? { ok: false, code: 'delai', erreur: 'Groq met trop de temps à répondre : nouvel essai dans un instant.' } : { ok: false, code: 'reseau', erreur: 'Groq est injoignable : vérifie ta connexion.' };
+      break;
+    }
+    if (r.ok) return { ok: true, reponse: r, modele: m };   // la réussite se note une fois la réponse lue
+    const e = await erreurHttp(r);
+    if (e.code === 'modele') { echec = e; await modelesDeGroq(cle, api, true); continue; }   // sa liste a changé : relue
+    if (e.code === 'limite') { echec = !echec || echec.code !== 'limite' || e.attente < echec.attente ? e : echec; continue; }
+    if (e.code === 'requete' && !formeSimple[usage] && usage !== 'parole') { formeSimple[usage] = true; essayes.delete(m); echec = e; continue; }
+    echec = e;
+    break;
+  }
+  echec = echec || { ok: false, code: 'modele', erreur: 'Groq ne propose plus de modèle pour cela.' };
+  noter(usage, echec);
+  return echec;
+}
 
 const cleOnglet = (id) => 'onglet-' + id;
 
@@ -48,11 +136,20 @@ function base64VersOctets(b64) {
   return u8;
 }
 
+// Codes de Groq (doc et réponses réelles) : model_decommissioned (400), model_not_found (404), model_permission_…
+// (modèle bloqué) ; json_validate_failed (le modèle n'a pas rendu de JSON valable) ; 429 + retry-after (limite).
 async function erreurHttp(r) {
+  let e = {};
+  try { e = (await r.json()).error || {}; } catch (x) { /* pas de JSON */ }
+  const detail = String(e.message || ''), code = String(e.code || '');
+  if (/^model_/.test(code) || /\bmodel\b.*\b(decommissioned|does not exist|not found|blocked)\b/i.test(detail)) {
+    return { ok: false, code: 'modele', erreur: 'Ce modèle de Groq n’existe plus' + (detail ? ' : ' + detail : '.') };
+  }
   if (r.status === 401 || r.status === 403) return { ok: false, code: 'cle', erreur: 'La clé Groq est refusée. Vérifie-la dans le panneau.' };
   if (r.status === 429) return { ok: false, code: 'limite', attente: +(r.headers.get('retry-after') || 20), erreur: 'Limite gratuite de Groq atteinte pour le moment.' };
-  let detail = '';
-  try { detail = (await r.json()).error.message; } catch (e) { /* rien */ }
+  if (code === 'json_validate_failed') return { ok: false, code: 'format', erreur: 'Réponse de Groq mal formée.' };
+  // Une requête refusée (paramètre que ce modèle n'accepte pas) : on réessaie une fois sous la forme la plus simple
+  if (r.status === 400) return { ok: false, code: 'requete', erreur: 'Groq a refusé la demande' + (detail ? ' : ' + detail : '.') };
   return { ok: false, code: 'http', erreur: 'Groq a répondu ' + r.status + (detail ? ' : ' + detail : '.') };
 }
 
@@ -69,89 +166,91 @@ async function creneau() {
 }
 
 async function transcrire({ wav, langue }) {
-  const { cle, api } = await config();
+  const { cle } = await config();
   if (!cle) return { ok: false, code: 'cle', erreur: 'Ajoute ta clé Groq dans le panneau pour le mode précis.' };
   await creneau();
-  const fd = new FormData();
-  fd.append('file', new Blob([base64VersOctets(wav)], { type: 'audio/wav' }), 'extrait.wav');
-  fd.append('model', MODELE_PAROLE);
-  fd.append('response_format', 'verbose_json');
-  fd.append('timestamp_granularities[]', 'word');
-  fd.append('timestamp_granularities[]', 'segment');
-  fd.append('temperature', '0');
-  if (langue === 'fr' || langue === 'en') fd.append('language', langue);
-  let r;
-  try { r = await fetch(api + '/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle }, body: fd, signal: await delaiMax(30_000) }); }
-  catch (e) { return tropLong(e) ? { ok: false, code: 'delai', erreur: 'Groq met trop de temps à répondre : nouvel essai dans un instant.' } : { ok: false, code: 'reseau', erreur: 'Groq est injoignable : vérifie ta connexion.' }; }
-  if (!r.ok) return erreurHttp(r);
-  const j = await r.json();
-  return { ok: true, langue: j.language || null, segments: j.segments || [], mots: j.words || [] };
-}
-
-async function traduireGroq({ de, vers, lignes }) {
-  const { cle, api } = await config();
-  if (!cle) return { ok: false, code: 'cle' };
-  const corps = {
-    model: MODELE_TRADUCTION,
-    temperature: 0.2,
-    response_format: { type: 'json_object' },
-    messages: [
-      {
-        role: 'system',
-        content: 'Tu traduis des sous-titres de film du ' + (NOMS[de] || de) + ' vers le ' + (NOMS[vers] || vers) + '. ' +
-          'Réponds uniquement en JSON : {"lignes": [...]}, avec exactement une traduction par ligne reçue, dans le même ordre. ' +
-          'Style de sous-titre : naturel, court, fidèle au ton et au registre. Ne fusionne pas et ne sépare pas les lignes.',
-      },
-      { role: 'user', content: JSON.stringify({ source: de, cible: vers, lignes }) },
-    ],
-  };
-  let r;
-  try { r = await fetch(api + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps), signal: await delaiMax(30_000) }); }
-  catch (e) { return { ok: false, code: 'reseau' }; }
-  if (!r.ok) return erreurHttp(r);
+  const octets = base64VersOctets(wav);
+  const rep = await appelGroq('parole', async (m, cle, api) => {
+    const fd = new FormData();
+    fd.append('file', new Blob([octets], { type: 'audio/wav' }), 'extrait.wav');
+    fd.append('model', m);
+    fd.append('response_format', 'verbose_json');
+    fd.append('timestamp_granularities[]', 'word');
+    fd.append('timestamp_granularities[]', 'segment');
+    fd.append('temperature', '0');
+    if (langue === 'fr' || langue === 'en') fd.append('language', langue);
+    return fetch(api + '/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle }, body: fd, signal: await delaiMax(30_000) });
+  });
+  if (!rep.ok) return rep;
   try {
-    const j = await r.json();
-    const sortie = JSON.parse(j.choices[0].message.content);
-    if (!Array.isArray(sortie.lignes) || sortie.lignes.length !== lignes.length) return { ok: false, code: 'format' };
-    return { ok: true, lignes: sortie.lignes.map(String) };
-  } catch (e) { return { ok: false, code: 'format' }; }
+    const j = await rep.reponse.json();
+    noter('parole', { ok: true }, rep.modele);
+    return { ok: true, langue: j.language || null, segments: j.segments || [], mots: j.words || [] };
+  } catch (e) { return conclure('parole', { ok: false, code: 'format', erreur: 'Réponse de Groq mal formée.' }); }
 }
 
-// Écoute directe : la reconnaissance gratuite de Chrome n'a pas de ponctuation ; Llama la remet,
-// sans changer un mot (sinon on garde la phrase telle quelle). Modèle rapide, 25 demandes par minute au plus.
-const MODELE_PONCTUATION = 'llama-3.1-8b-instant';
+// Conversation (traduction, ponctuation) : réponse en JSON imposée par un schéma (forme complète) ; GPT-OSS raisonne
+// avant de répondre : raisonnement court, et pas renvoyé. Forme simple (JSON libre) après un refus de Groq.
+const SCHEMA_LIGNES = {
+  type: 'object', additionalProperties: false, required: ['lignes'],
+  properties: { lignes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'texte'], properties: { n: { type: 'integer' }, texte: { type: 'string' } } } } },
+};
+const SCHEMA_TEXTE = { type: 'object', additionalProperties: false, required: ['texte'], properties: { texte: { type: 'string' } } };
+function corpsChat(m, simple, nom, schema, messages, temperature) {
+  const c = { model: m, temperature, messages };
+  if (simple) return { ...c, response_format: { type: 'json_object' } };
+  c.response_format = { type: 'json_schema', json_schema: { name: nom, strict: true, schema } };
+  if (/gpt-oss/.test(m)) { c.reasoning_effort = 'low'; c.include_reasoning = false; }
+  return c;
+}
+async function posterJson(api, cle, corps) {
+  return fetch(api + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps), signal: await delaiMax(30_000) });
+}
+const contenuDe = async (rep) => JSON.parse((await rep.reponse.json()).choices[0].message.content);
+const conclure = (usage, rep, modele) => { noter(usage, rep, modele); return rep; };
+
+// Chaque ligne porte un numéro : une ligne oubliée ou fusionnée par le modèle n'en décale pas d'autres
+async function traduireGroq({ de, vers, lignes }) {
+  const consigne = 'Tu traduis des sous-titres de film du ' + (NOMS[de] || de) + ' vers le ' + (NOMS[vers] || vers) + '. '
+    + 'Chaque ligne reçue a un numéro n : rends exactement une traduction par numéro, sans fusionner ni séparer les lignes. '
+    + 'Style de sous-titre : naturel, court, fidèle au ton et au registre.';
+  const json = ' Réponds uniquement en JSON : {"lignes": [{"n": 1, "texte": "…"}]}.';
+  const entree = JSON.stringify({ source: de, cible: vers, lignes: lignes.map((texte, i) => ({ n: i + 1, texte })) });
+  const rep = await appelGroq('traduction', (m, cle, api, simple) => posterJson(api, cle, corpsChat(m, simple, 'sous_titres', SCHEMA_LIGNES,
+    [{ role: 'system', content: consigne + (simple ? json : '') }, { role: 'user', content: entree }], 0.2)));
+  if (!rep.ok) return rep;
+  try {
+    const sortie = await contenuDe(rep);
+    const parNumero = new Map((Array.isArray(sortie.lignes) ? sortie.lignes : []).map((l) => [Number(l && l.n), String((l && l.texte) || '').trim()]));
+    const traduites = lignes.map((_, i) => parNumero.get(i + 1) || '');
+    const manquantes = traduites.filter((t) => !t).length;
+    if (manquantes * 2 > lignes.length) return conclure('traduction', { ok: false, code: 'format', erreur: manquantes + ' ligne(s) sur ' + lignes.length + ' sans traduction.' });
+    return conclure('traduction', { ok: true, lignes: traduites.map((t, i) => t || lignes[i]), manquantes, modele: rep.modele }, rep.modele);
+  } catch (e) { return conclure('traduction', { ok: false, code: 'format', erreur: 'Réponse de Groq mal formée.' }); }
+}
+
+// Écoute directe : la reconnaissance gratuite de Chrome n'a pas de ponctuation ; un modèle rapide la remet, sans
+// changer un mot (sinon on garde la phrase telle quelle). 25 demandes par minute au plus ; pas d'attente : la version
+// rapide est déjà affichée.
 const demandesPonctuation = [];
 async function ponctuer({ langue, texte }) {
-  const { cle, api } = await config();
+  const { cle } = await config();
   if (!cle || !texte) return { ok: false, code: 'cle' };
   const t = Date.now();
   while (demandesPonctuation.length && t - demandesPonctuation[0] > 60_000) demandesPonctuation.shift();
   if (demandesPonctuation.length >= 25) return { ok: false, code: 'limite' };
   demandesPonctuation.push(t);
-  const corps = {
-    model: MODELE_PONCTUATION,
-    temperature: 0,
-    response_format: { type: 'json_object' },
-    messages: [
-      {
-        role: 'system',
-        content: 'Tu remets la ponctuation et les majuscules d’une transcription orale en ' + (NOMS[langue] || 'français') + '. ' +
-          'Garde exactement les mêmes mots, dans le même ordre : n’ajoute, ne retire et ne corrige aucun mot. ' +
-          'Réponds uniquement en JSON : {"texte": "..."}.',
-      },
-      { role: 'user', content: JSON.stringify({ ponctuer: true, langue, texte }) },
-    ],
-  };
-  let r;
-  try { r = await fetch(api + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps), signal: await delaiMax(30_000) }); }
-  catch (e) { return { ok: false, code: 'reseau' }; }
-  if (!r.ok) return erreurHttp(r);
+  const consigne = 'Tu remets la ponctuation et les majuscules d’une transcription orale en ' + (NOMS[langue] || 'français') + '. '
+    + 'Garde exactement les mêmes mots, dans le même ordre : n’ajoute, ne retire et ne corrige aucun mot.';
+  const rep = await appelGroq('ponctuation', (m, cle, api, simple) => posterJson(api, cle, corpsChat(m, simple, 'ponctuation', SCHEMA_TEXTE,
+    [{ role: 'system', content: consigne + (simple ? ' Réponds uniquement en JSON : {"texte": "…"}.' : '') }, { role: 'user', content: JSON.stringify({ ponctuer: true, langue, texte }) }], 0)), { attendre: false });
+  if (!rep.ok) return rep;
   try {
-    const sortie = String(JSON.parse((await r.json()).choices[0].message.content).texte || '').trim();
-    const memesMots = (a, b) => { const n = (x) => String(x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); return n(a) === n(b); };
-    if (!sortie || !memesMots(sortie, texte)) return { ok: false, code: 'mots-changes' };
-    return { ok: true, texte: sortie };
-  } catch (e) { return { ok: false, code: 'format' }; }
+    const sortie = String((await contenuDe(rep)).texte || '').trim();
+    const memesMots = (a, b) => { const n = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, ''); return n(a) === n(b); };
+    if (!sortie || !memesMots(sortie, texte)) return conclure('ponctuation', { ok: false, code: 'mots-changes', erreur: 'Le modèle a changé des mots : phrase gardée telle quelle.' });
+    return conclure('ponctuation', { ok: true, texte: sortie, modele: rep.modele }, rep.modele);
+  } catch (e) { return conclure('ponctuation', { ok: false, code: 'format', erreur: 'Réponse de Groq mal formée.' }); }
 }
 
 // La traduction intégrée de Chrome vit dans un document hors écran (les cadres d'autres sites n'y ont pas toujours accès)
@@ -260,20 +359,53 @@ async function policeInter() {
 }
 
 // Raccourcis clavier (chrome://extensions/shortcuts) : envoyés au cadre qui a la vidéo principale de l'onglet actif
+// Un cadre qui n'existe plus (le site a remplacé son lecteur : changement d'épisode, autre lecteur) ne répond plus :
+// on l'oublie, pour que le panneau et les raccourcis visent le lecteur vivant (défaut vu le 30 nov.).
+function oublierCadre({ onglet, cadre }) {
+  return enFile(async () => {
+    const k = cleOnglet(onglet);
+    const d = (await chrome.storage.session.get(k))[k] || {};
+    if (!(cadre in d)) return { ok: true };
+    delete d[cadre];
+    await chrome.storage.session.set({ [k]: d });
+    return { ok: true };
+  });
+}
+const scoreCadre = (c) => c.video.largeur * c.video.hauteur * (c.video.lecture ? 2 : 1) * (c.mode !== 'arret' ? 4 : 1);
+
 async function executerCommande(nom, onglet) {
   const tab = onglet && onglet.id >= 0 ? onglet : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
   if (!tab || tab.id === undefined) return null;
   const k = cleOnglet(tab.id);
-  let meilleur = null, max = -1;
-  for (const c of Object.values((await chrome.storage.session.get(k))[k] || {})) {
-    if (!c || !c.video) continue;
-    const s = c.video.largeur * c.video.hauteur * (c.video.lecture ? 2 : 1) * (c.mode !== 'arret' ? 4 : 1);
-    if (s > max) { max = s; meilleur = c; }
+  const cadres = Object.values((await chrome.storage.session.get(k))[k] || {}).filter((c) => c && c.video).sort((a, b) => scoreCadre(b) - scoreCadre(a));
+  for (const c of cadres) {
+    try { return await chrome.tabs.sendMessage(tab.id, { type: 'commande', nom }, { frameId: c.cadreId }); }
+    catch (e) { await oublierCadre({ onglet: tab.id, cadre: c.cadreId }); }   // cadre disparu : le suivant
   }
-  if (!meilleur) return null;
-  try { return await chrome.tabs.sendMessage(tab.id, { type: 'commande', nom }, { frameId: meilleur.cadreId }); } catch (e) { return null; }
+  return null;
 }
 if (chrome.commands) chrome.commands.onCommand.addListener((nom, onglet) => { executerCommande(nom, onglet); });
+
+// Pour « Copier le diagnostic » : un essai réel de Groq avec une phrase fixe (rien de ce qu'on regarde), et ce que
+// Groq a fait depuis l'ouverture du navigateur. Dit tout de suite si un modèle a disparu ou si une demande est refusée.
+async function verifierGroq() {
+  const { cle, api } = await config();
+  if (!cle) return { cle: false };
+  const ids = await modelesDeGroq(cle, api, true);
+  const [t, p] = await Promise.all([
+    traduireGroq({ de: 'fr', vers: 'en', lignes: ['Bonjour, on se voit demain ?'] }),
+    ponctuer({ langue: 'fr', texte: 'bonjour on se voit demain' }),
+  ]);
+  const resume = (r) => (r.ok ? { ok: true, modele: r.modele } : { ok: false, code: r.code, erreur: String(r.erreur || '').slice(0, 200) });
+  return {
+    cle: true,
+    listeLue: !!ids,
+    modeles: Object.fromEntries(Object.entries(MODELES).map(([u, l]) => [u, l.filter((m) => !ids || ids.has(m))])),
+    essai: { traduction: resume(t), ponctuation: resume(p) },
+    formeSimple: { ...formeSimple },
+    depuisOuverture: await suiviGroq(),
+  };
+}
 
 const TRAITEMENTS = {
   etat: enregistrerEtat,
@@ -286,6 +418,8 @@ const TRAITEMENTS = {
   'chercher-st': (msg) => chercherSousTitres(msg),
   'telecharger-st': telechargerSousTitres,
   'tester-cle-os': testerCleOS,
+  'oublier-cadre': oublierCadre,
+  'verifier-groq': verifierGroq,
   // Le titre de l'onglet, pour le script d'un lecteur intégré (le titre du cadre est souvent celui du lecteur)
   'titre?': (msg, exp) => ({ titre: (exp.tab && exp.tab.title) || '' }),
   // Le site de l'onglet, pour le script d'un lecteur intégré (Firefox ne le donne pas dans un cadre)

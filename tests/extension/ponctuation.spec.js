@@ -93,7 +93,9 @@ test('Écoute en direct avec une clé Groq : la vraie ponctuation remplace la ve
   expect((await fondus(page))[tout[fine]]).toEqual([]);   // sans rien refaire clignoter : ce sont les mêmes mots
   const ponctuations = (await journalApi()).filter((j) => j.type === 'ponctuation');
   expect(ponctuations).toHaveLength(2);
-  for (const j of ponctuations) expect(j).toMatchObject({ modele: 'llama-3.1-8b-instant', langue: 'fr' });
+  // Un modèle que Groq propose encore (les Llama 3.x sont coupés depuis le 16 août 2026), réponse imposée par un schéma,
+  // raisonnement court et pas renvoyé
+  for (const j of ponctuations) expect(j).toMatchObject({ modele: 'openai/gpt-oss-20b', langue: 'fr', forme: 'schema', strict: true, raisonnement: 'low', raisonnementRendu: false });
   // La fausse reconnaissance a bien reçu la piste son de la vidéo, et la langue du film
   expect(await ecoute(fond, onglet)).toEqual({ lang: 'fr-FR', piste: true });
 });

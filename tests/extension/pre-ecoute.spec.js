@@ -113,7 +113,7 @@ test('Pré-écoute avec traduction : anglais vers français', async ({ page, fon
   for (const j of transcriptions) expect([null, 'en']).toContain(j.langue);
   const trad = (await journalApi()).filter((j) => j.type === 'traduction');
   expect(trad.length).toBeGreaterThan(0);
-  expect(trad[0]).toMatchObject({ cible: 'fr', modele: 'llama-3.3-70b-versatile' });
+  expect(trad[0]).toMatchObject({ cible: 'fr', modele: 'openai/gpt-oss-120b', forme: 'schema', strict: true, raisonnement: 'low', raisonnementRendu: false, numerotees: true });
   await page.evaluate(() => document.querySelector('video').pause());
   await allerA(page, 5.6);
   await expect.poll(() => texteSousTitre(page)).toMatch(/^\[fr\]Réplique entendue/);

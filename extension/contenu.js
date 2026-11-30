@@ -438,6 +438,11 @@
     C.aRapporte = true;
     versFond({ type: 'etat', etat: etatPublic() });
   }
+  // Le site retire ce cadre (autre épisode, autre lecteur) ou on quitte la page : le panneau et les raccourcis ne
+  // doivent plus le viser (défaut vu le 30 nov. : ils commandaient le lecteur d'avant, qui n'existait plus). Le
+  // panneau vérifie aussi qu'un cadre répond avant de le croire (cet adieu peut se perdre).
+  addEventListener('pagehide', () => { if (C.aRapporte) versFond({ type: 'etat', etat: { video: null } }); });
+  addEventListener('pageshow', (e) => { if (e.persisted && C.video) rapporter(true); });   // page revenue du cache
 
   // ---------- Deux langues à la fois (demande du 25 nov., pour qui apprend une langue) ----------
   // Au-dessus de la réplique, en plus petit : la même phrase dans l'autre langue. Pré-écoute déjà traduite : la phrase
@@ -478,18 +483,25 @@
 
   // ---------- Traductions ----------
   // discret : en cas d'échec, rend null sans rien dire (l'appelant décide)
+  // Pour le diagnostic : par Groq, par Chrome, échecs, et la raison du dernier échec de chacune
+  const T = { groq: 0, chrome: 0, echecs: 0, dernierGroq: null, dernierChrome: null };
+  const TRADUCTION_INDISPONIBLE = 'Traduction indisponible pour l’instant : texte original affiché.';
   async function traduireRepliques(reps, de, vers, discret) {
     const lignes = reps.map((c) => c.texte);
     let r = cleGroq ? await versFond({ type: 'traduire-groq', de, vers, lignes }) : null;
+    if (r && r.ok) T.groq++; else if (cleGroq) T.dernierGroq = (r && r.code) || 'sans réponse';
     if (!r || !r.ok) {
       const l = await versFond({ type: 'traduire-local', de, vers, textes: lignes });
-      if (l && l.ok) r = { ok: true, lignes: l.textes };
+      if (l && l.ok) { r = { ok: true, lignes: l.textes }; T.chrome++; } else T.dernierChrome = (l && l.code) || 'sans réponse';
     }
     if (r && r.ok && Array.isArray(r.lignes) && r.lignes.length === lignes.length) {
+      // La traduction remarche : l'alerte d'avant n'est plus vraie
+      if (C.message === TRADUCTION_INDISPONIBLE) etat('info', 'La traduction remarche.', false);
       return reps.map((c, i) => ({ ...c, orig: c.texte, texte: String(r.lignes[i] || c.texte).trim() }));
     }
+    T.echecs++;
     if (discret) return null;
-    etat('alerte', 'Traduction indisponible pour l’instant : texte original affiché.');
+    etat('alerte', TRADUCTION_INDISPONIBLE);
     return reps;
   }
 
@@ -561,7 +573,7 @@
       this.final = !provisoire;
     }
     // La reconnaissance gratuite n'a ni majuscules ni ponctuation. Tout de suite : majuscule, et point ou point
-    // d'interrogation (« est-ce que… », « what… »). Avec une clé Groq, Llama remet ensuite la vraie ponctuation
+    // d'interrogation (« est-ce que… », « what… »). Avec une clé Groq, un modèle de Groq remet ensuite la vraie ponctuation
     // (virgules, points d'exclamation, phrases coupées), sans changer un mot ; elle remplace la phrase affichée.
     finaliser(brut, memeLangue) {
       const vite = STP.ponctuer(brut, this.de);
@@ -781,10 +793,21 @@
       const kp = Math.floor(this.video.currentTime * F);
       this.ligne.oublierAvant(kp - 60 * F);
       if (!this.pcmRecu && !this.video.paused && Date.now() - this.debut > 8000 && !this.signale) {
-        this.signale = true;
-        const formats = [...this.fiches.values()].map((f) => f.etat);
-        this.echec(formats.includes('codec') ? 'format de son non pris en charge' : 'format du lecteur non pris en charge');
-        return;
+        // Son lisible (début du flux compris), mais rien de nouveau depuis l'activation : le lecteur avait déjà chargé
+        // la suite (image et son mélangés : rien n'est gardé avant l'activation). Ce n'est pas un échec : le son
+        // revient avec son prochain morceau ; d'ici là, l'écoute en direct (ci-dessous). Défaut vu le 30 nov. :
+        // « format du lecteur non pris en charge » au bout de 8 s, et la pré-écoute abandonnée pour tout l'épisode.
+        if ([...this.fiches.values()].some((f) => f.etat === 'ok' && this.appartient(f))) {
+          if (!this.journal.attenteSuite) {
+            this.journal.attenteSuite = true;
+            if (C.ton !== 'erreur' && C.ton !== 'alerte') etat('info', ecouteGratuitePossible ? 'En attendant la suite du lecteur, l’IA écoute en direct.' : 'Les sous-titres arrivent avec la suite que le lecteur va charger.');
+          }
+        } else {
+          this.signale = true;
+          const formats = [...this.fiches.values()].map((f) => f.etat);
+          this.echec(formats.includes('codec') ? 'format de son non pris en charge' : 'format du lecteur non pris en charge');
+          return;
+        }
       }
       // Secours : l'écoute en direct quand rien n'est prêt (démarrage, saut dans la vidéo), coupée dès que la pré-écoute a de l'avance
       const a0 = this.avance(), t0 = Date.now();
@@ -904,6 +927,9 @@
     }
     echec(raison) {
       if (this.arrete) return;
+      // Pour le diagnostic : ce que le lecteur donnait quand on a abandonné (la pré-écoute s'arrête, son état part avec)
+      C.finPreEcoute = { raison, quand: Math.round(this.video.currentTime), bonjour: this.bonjour, journal: { ...this.journal },
+        fiches: [...this.fiches.values()].map((f) => ({ mime: f.mime, etat: f.etat, codec: f.info && f.info.codec, attente: (f.attente || []).length })) };
       if (this.surSon) { this.arreter(); if (this.surEchec) this.surEchec(raison); return; }
       if (raison === 'protege') { arreterPre(); C.mode = 'arret'; etat('alerte', 'Vidéo protégée : l’IA ne peut pas l’écouter. Utilise les sous-titres du site, ou un fichier.'); return; }
       passerEnDirect('Pré-écoute impossible avec ce lecteur (' + raison + ') : l’IA écoute en direct.');
@@ -1441,7 +1467,10 @@
       recalage: C.recalage ? C.recalage.debogage() : null,
       recherche: r ? { etat: r.etat, essais: r.essais, annee: !!r.titre.annee, episode: !!r.titre.saison } : null,
       preEcoute: C.pre ? (({ bonjour, pcmRecu, enVol, journal, fiches, avance, couverts }) => ({ bonjour, pcmRecu, enVol, journal, fiches: fiches.map((x) => ({ mime: x.mime, etat: x.etat, codec: x.codec })), avance, couverts: couverts.length }))(C.pre.debogage()) : null,
+      preEcouteFin: C.finPreEcoute || null,
       ia: { repliques: C.ia.taille },
+      traductions: { ...T },
+      ponctuation: C.live ? { ...C.live.ponctuation } : null,
     };
   }
 

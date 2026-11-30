@@ -24,9 +24,13 @@
   // Les sous-titres tournent-ils sur cette vidéo ? (allumés par la personne, ou partis tout seuls)
   const allume = () => reglages.actif === true || (!!cible && cible.mode !== 'arret' && reglages.actif !== false);
 
+  // Au cadre choisi ; s'il ne répond plus (lecteur retiré par le site), au cadre vivant suivant
   async function envoyer(msg) {
-    if (!cible) return null;
-    try { return await chrome.tabs.sendMessage(ongletId, msg, { frameId: cible.cadreId }); } catch (e) { return null; }
+    for (let essai = 0; essai < 2 && cible; essai++) {
+      try { return await chrome.tabs.sendMessage(ongletId, msg, { frameId: cible.cadreId }); }
+      catch (e) { repondus.delete(cible.cadreId); await lireEtat(); }
+    }
+    return null;
   }
 
   // Allumer ou éteindre ici n'est vrai, côté page, qu'une fois le message reçu. D'ici là, un état de la page plus
@@ -163,11 +167,29 @@
     statut.className = 'statut ' + (eteint ? 'info' : (cible.ton || 'info'));
   }
 
-  async function lireEtat() {
+  // Un cadre n'est cru qu'une fois qu'il a répondu : le site a pu retirer le lecteur (autre épisode, autre lecteur)
+  // sans qu'on le sache. Défaut vu le 30 nov. : le panneau montrait le lecteur d'avant (« en lecture »), et ses
+  // choix comme « Copier le diagnostic » partaient vers un cadre qui n'existait plus (« Aucune vidéo… »).
+  const repondus = new Set();
+  async function repond(c) {
+    if (repondus.has(c.cadreId)) return true;
+    try { await chrome.tabs.sendMessage(ongletId, { type: 'etat?' }, { frameId: c.cadreId }); repondus.add(c.cadreId); return true; }
+    catch (e) { return false; }
+  }
+  // Une lecture à la fois : oublier un cadre réécrit l'état, ce qui relance une lecture
+  let lectures = Promise.resolve();
+  function lireEtat() { lectures = lectures.then(lireEtatMaintenant, lireEtatMaintenant); return lectures; }
+  async function lireEtatMaintenant() {
     const k = 'onglet-' + ongletId;
     const cadres = (await chrome.storage.session.get(k))[k] || {};
     const avant = cible && cible.cadreId;
-    cible = choisirCible(cadres);
+    let choix = choisirCible(cadres);
+    while (choix && !(await repond(choix))) {
+      await chrome.runtime.sendMessage({ type: 'oublier-cadre', onglet: ongletId, cadre: choix.cadreId }).catch(() => {});
+      delete cadres[choix.cadreId];
+      choix = choisirCible(cadres);
+    }
+    cible = choix;
     if (cible && (avant !== cible.cadreId || !lu)) { reglages = { ...DEFAUTS, ...cible.reglages }; lu = true; await verifierTraduction(); }
     else if (cible) {
       // La page a pu changer l'allumage elle-même (fichier déposé sur la vidéo) : on suit, sauf si elle n'a pas encore reçu notre choix
@@ -344,13 +366,22 @@
   });
   // Diagnostic à coller dans une conversation : ce qui permet de réparer un échec sur un vrai site, sans rien de ce
   // qu'on regarde (ni texte, ni nom de fichier, ni adresse ou titre de la page ; voir diagnostic() dans contenu.js)
+  // Avec la clé Groq : un essai réel de Groq (phrase fixe), qui dit si ses modèles répondent encore
   $('#copier-diagnostic').addEventListener('click', async () => {
     const etatD = $('#etat-diagnostic');
-    const d = await envoyer({ type: 'diagnostic' });
-    if (!d) { etatD.textContent = 'Aucune vidéo à diagnostiquer sur cette page.'; return; }
-    const texte = JSON.stringify({ ...d, panneau: { pageInterdite, cle: !!cle, cleOs: !!cleOs } }, null, 1);
-    try { await navigator.clipboard.writeText(texte); etatD.textContent = 'Diagnostic copié (sans texte ni adresse de la page) : colle-le dans ta conversation.'; }
-    catch (e) { etatD.textContent = 'Copie impossible ici : ' + ((e && e.message) || e); }
+    etatD.textContent = 'Préparation du diagnostic' + (cle ? ' (essai de Groq)…' : '…');
+    const [d, groq] = await Promise.all([
+      envoyer({ type: 'diagnostic' }),
+      cle ? chrome.runtime.sendMessage({ type: 'verifier-groq' }).catch(() => null) : Promise.resolve(null),
+    ]);
+    const nav = /Firefox\/(\d+)/.exec(navigator.userAgent) || /Edg\/(\d+)/.exec(navigator.userAgent) || /Chrome\/(\d+)/.exec(navigator.userAgent);
+    const base = d || { replique: chrome.runtime.getManifest().version, navigateur: nav ? nav[0].replace('/', ' ') : 'inconnu', video: null };
+    const texte = JSON.stringify({ ...base, groq, panneau: { pageInterdite, cle: !!cle, cleOs: !!cleOs } }, null, 1);
+    try {
+      await navigator.clipboard.writeText(texte);
+      etatD.textContent = d ? 'Diagnostic copié (sans texte ni adresse de la page) : colle-le dans ta conversation.'
+        : 'Aucune vidéo trouvée sur cette page : diagnostic copié quand même (Réplique et Groq), colle-le dans ta conversation.';
+    } catch (e) { etatD.textContent = 'Copie impossible ici : ' + ((e && e.message) || e); }
   });
   $('#changer-cle-os').addEventListener('click', () => { montrerCleOs = true; rendre(); $('#cle-os').focus(); });
   $('#plutot-cle').addEventListener('click', () => { montrerCle = true; rendre(); $('#cle').focus(); });

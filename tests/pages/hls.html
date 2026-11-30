@@ -14,7 +14,10 @@
   const v = document.getElementById('v');
   window.__lecteur = { erreurs: [] };
   if (window.Hls && Hls.isSupported()) {
-    const hls = new Hls({ maxBufferLength: 30 });
+    // ?tampon=N : le lecteur ne garde que N s d'avance (il charge la suite au fil de la lecture, comme pour un long
+    // épisode) ; sinon hls.js charge ce petit film d'un coup
+    const tampon = +p.get('tampon') || 0;
+    const hls = new Hls(tampon ? { maxBufferLength: tampon, maxMaxBufferLength: tampon } : { maxBufferLength: 30 });
     hls.on(Hls.Events.ERROR, (e, d) => window.__lecteur.erreurs.push(d.details));
     hls.loadSource(p.get('flux') || '/medias/hls-opus/master.m3u8');
     hls.attachMedia(v);

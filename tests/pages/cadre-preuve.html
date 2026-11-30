@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Preuve dans un cadre : lecteur d'un autre site</title>
+<style>body { margin: 0; background: #151a2e; color: #eef; font-family: system-ui, sans-serif; } iframe { border: 0; width: 760px; height: 560px; margin: 10px; }</style>
+<p style="margin: 10px">La page de preuve, intégrée depuis un autre site (localhost au lieu de 127.0.0.1), sans permission « microphone ».</p>
+<iframe id="lecteur" allow="fullscreen; autoplay"></iframe>
+<script>
+  const p = new URLSearchParams(location.search);
+  document.getElementById('lecteur').src = 'http://localhost:4791/pages/' + (p.get('page') || 'preuve-parole.html') + location.search;
+</script>
+</html>

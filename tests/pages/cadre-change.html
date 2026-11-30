@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Site qui remplace son lecteur intégré (changement d'épisode)</title>
+<style>body { margin: 0; background: #151a2e; color: #eef; font-family: system-ui, sans-serif; } iframe { border: 0; width: 700px; height: 460px; margin: 10px; }</style>
+<p style="margin: 10px">Chaque « épisode » remplace le cadre du lecteur par un nouveau, comme les sites de séries.</p>
+<div id="place"></div>
+<script>
+  // Comme ces sites : l'ancien cadre est retiré, un nouveau est créé (Chrome lui donne un autre numéro de cadre)
+  window.episode = (n) => {
+    const place = document.getElementById('place');
+    place.textContent = '';
+    const f = document.createElement('iframe');
+    f.allow = 'fullscreen; autoplay';
+    f.src = 'http://localhost:4791/pages/video.html?src=/medias/film.webm&episode=' + n;
+    place.appendChild(f);
+  };
+  window.episode(1);
+</script>
+</html>
