@@ -55,8 +55,8 @@ Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne,
 
 | Paquet | Pour | Installer |
 |---|---|---|
-| `dist/replique-0.7.7-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
-| `dist/replique-0.7.7-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
+| `dist/replique-0.7.8-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
+| `dist/replique-0.7.8-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
 
 C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
 
@@ -107,13 +107,14 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 - la reconnaissance vocale gratuite de Chrome accepte le son d'une vidéo, sans demander le micro, et **même quand la vidéo est en sourdine** ;
 - le son **AAC** chargé en avance par un lecteur de streaming (hls.js) se décode **avant la lecture**, à 0,03 s près de l'heure réelle de chaque réplique ;
 - la reconnaissance gratuite écoute aussi une vidéo **dans le cadre d'un autre site** (lecteur intégré), sans permission micro donnée au cadre : mêmes phrases que la page seule (30 novembre) ;
+- un film **« MULTI »** (deux pistes de son dans le même fichier) : Chrome joue la première, même si l'autre est marquée « par défaut », et Réplique décode la même ;
 - **Video.js** (le lecteur le plus répandu des sites de vidéos, celui du site de séries du 30 novembre) avec un flux **.ts H.264 + AAC**, qu'il convertit lui-même : le son décodé a 36 s d'avance et tombe à 0,007 s des répliques ; avec une **rupture avant chaque morceau** (en-tête collé devant chacun, comme sur ce site) puis un **saut en avant**, le son tombe là où le lecteur fait entendre chaque réplique (à 0,08 s au plus).
 
 **Sur le vrai YouTube** (diagnostic du 24 novembre, Chromium de Playwright) : la pré-écoute lit le son WebM/Opus de YouTube et prépare les sous-titres 20 à 60 s avant la voix.
 
 **Dans le vrai Firefox Developer Edition 162** (`npm run test:firefox`, 9 tests) : le paquet `.xpi` s'installe ; un fichier `.srt` s'affiche au bon moment, style Signature et police Inter ; un fichier en retard se recale tout seul, avant la première réplique (pré-écoute) et pendant la lecture (vidéo simple) ; avec une clé Groq, la pré-écoute prépare les sous-titres avant la voix ; sans clé ni fichier, rien ne s'allume pour rien et le panneau propose la clé ; lecteur intégré d'un autre site : bon site retenu, raccourci transmis jusqu'au cadre ; avec une clé OpenSubtitles, le fichier d'un film est trouvé tout seul et recalé.
 
-**L'extension elle-même** (`npm test`, 107 tests, Chromium de Playwright avec une fausse API de Groq) :
+**L'extension elle-même** (`npm test`, 109 tests, Chromium de Playwright avec une fausse API de Groq) :
 - s'allume toute seule sur une vidéo qui joue avec le son ; pas sur un aperçu muet (sauf s'il retrouve le son) ; jamais sur un site éteint par la personne, ni quand le réglage général est coupé ; langue du film reconnue d'après le titre ;
 - fichier `.srt` au bon moment (à la milliseconde), décalage, texte posé en bas de la vidéo et qui monte au-dessus des commandes ; **commandes dessinées par le lecteur** (barre de lecture, boutons) mesurées : le texte se pose juste au-dessus, même quand elles font plus de 15 % de la hauteur, et redescend quand elles s'effacent ;
 - style Signature par défaut : une seule plaque pour les deux lignes, liseré cuivré, police Inter bien chargée par la page ; « Sur fond » aux lignes collées ; « Contour » ;
@@ -134,7 +135,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 - calcul du recalage sur la vraie voix du film : 6 décalages et vitesses retrouvés au centième (mesuré aussi : 0 faux recalage sur 80 fichiers placés au hasard) ;
 - raccourcis : revoir la réplique (au début de la réplique en cours, ou de la précédente si elle vient de commencer), plus tôt / plus tard, allumer / éteindre retenu pour le site, jusque dans un lecteur intégré d'un autre site ; le panneau les liste avec leurs touches ;
 - interrupteurs du panneau : pastille centrée dans son rail, à 3 px du bord, éteint comme allumé ;
-- langue du film : un extrait « entendu » dans une autre langue (musique) ne fait rien traduire ; une intro « entendue » en anglais ne fait pas passer un film français en anglais ; la langue confirmée est ensuite imposée à Whisper ;
+- langue du film : un extrait « entendu » dans une autre langue (musique) ne fait rien traduire ; une intro « entendue » en anglais ne fait pas passer un film français en anglais ; la langue confirmée est ensuite imposée à Whisper ; **épisode en VF dans un lecteur intégré, générique « entendu » en anglais** : l'anglais n'est jamais imposé (le titre de la page compte, et seule une écoute libre vote) ; **langue mal retenue** : un extrait sur trois est écouté librement, la corrige, et tout ce qui avait été préparé est refait ; un titre qui change sur la même vidéo n'efface plus la langue retenue ;
 - paquet à télécharger : le ZIP se dézippe avec l'outil de Windows, fichiers intacts, et l'extension dézippée s'installe et affiche des sous-titres ;
 - vidéo ouverte avant l'installation ou la mise à jour de l'extension : le panneau la branche lui-même ; page interdite aux extensions (pages de Chrome) : message clair ;
 - page aux règles d'écriture strictes, comme YouTube : le texte s'affiche ;
@@ -154,9 +155,9 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 ```bash
 npm install          # Playwright 1.56.1 et hls.js (tests seulement : l'extension n'a aucune dépendance)
 npm run medias       # fabrique les vidéos de test (voix de synthèse Windows + ffmpeg) dans tests/medias
-npm test             # 107 tests de l'extension (Chromium)
+npm test             # 109 tests de l'extension (Chromium)
 npm run test:firefox # 9 tests dans le vrai Firefox Developer Edition (piloté par WebDriver BiDi)
-npm run preuves      # 6 preuves dans le vrai Google Chrome
+npm run preuves      # 7 preuves dans le vrai Google Chrome
 npm run paquet       # les deux paquets à télécharger : -chrome-edge.zip et -firefox.xpi (avec LISEZ-MOI.txt)
 npm run signer       # fait signer le .xpi par Mozilla (clés d'API hors du dépôt) ; -- --publier : l'ajoute à la version GitHub
 npm run serveur      # serveur de test à la main : http://127.0.0.1:4791/pages/hls.html

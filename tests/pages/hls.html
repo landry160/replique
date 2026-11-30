@@ -12,6 +12,7 @@
 <script>
   const p = new URLSearchParams(location.search);
   const v = document.getElementById('v');
+  if (p.get('titre')) document.title = p.get('titre');   // le titre du lecteur (dans un cadre : souvent un nom de fichier)
   window.__lecteur = { erreurs: [] };
   if (window.Hls && Hls.isSupported()) {
     // ?tampon=N : le lecteur ne garde que N s d'avance (il charge la suite au fil de la lecture, comme pour un long

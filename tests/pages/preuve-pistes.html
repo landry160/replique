@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Preuve : quelle piste de son Chrome joue quand le lecteur lui en donne deux</title>
+<script src="/ext/lib/commun.js"></script>
+<script src="/ext/lib/fmp4.js"></script>
+<body style="margin: 0; background: #0d1020; color: #eef; font-family: system-ui">
+<video id="v" playsinline muted style="width: 320px; height: 180px; margin: 20px; background: #000"></video>
+<button id="go">Écouter</button>
+<script>
+  // Un fichier MP4 fragmenté à deux pistes de son (une tonalité continue, et la voix du film), donné tel quel au
+  // navigateur par MSE, comme un lecteur qui reçoit un film « MULTI » (VF + VO). On écoute ce que Chrome joue
+  // (captureStream) : tonalité continue, ou voix avec des silences entre les répliques ?
+  const p = new URLSearchParams(location.search);
+  const resultat = window.__resultat = { pistes: [], piste: null, trames: 0, ton: 0, silences: 0, erreurs: [] };
+  const u32 = (u, q) => ((u[q] << 24) | (u[q + 1] << 16) | (u[q + 2] << 8) | u[q + 3]) >>> 0;
+  const typeA = (u, q) => String.fromCharCode(u[q + 4], u[q + 5], u[q + 6], u[q + 7]);
+  const enfants = (u, debut, fin) => { const r = []; for (let q = debut; q + 8 <= fin;) { const n = u32(u, q); if (n < 8) break; r.push({ t: typeA(u, q), d: q, f: q + n }); q += n; } return r; };
+  function pistesDe(u) {
+    const moov = enfants(u, 0, u.length).find((b) => b.t === 'moov');
+    return enfants(u, moov.d + 8, moov.f).filter((b) => b.t === 'trak').map((trak) => {
+      const kids = enfants(u, trak.d + 8, trak.f), tkhd = kids.find((b) => b.t === 'tkhd'), mdia = kids.find((b) => b.t === 'mdia');
+      const v = u[tkhd.d + 8], drapeaux = (u[tkhd.d + 9] << 16) | (u[tkhd.d + 10] << 8) | u[tkhd.d + 11];
+      const id = u32(u, tkhd.d + 8 + 4 + (v === 1 ? 16 : 8));
+      const mdhd = enfants(u, mdia.d + 8, mdia.f).find((b) => b.t === 'mdhd'), mv = u[mdhd.d + 8];
+      const l = (u[mdhd.d + 8 + 4 + (mv === 1 ? 28 : 16)] << 8) | u[mdhd.d + 8 + 4 + (mv === 1 ? 28 : 16) + 1];
+      const langue = String.fromCharCode(((l >> 10) & 31) + 96, ((l >> 5) & 31) + 96, (l & 31) + 96);
+      return { id, langue, active: !!(drapeaux & 1) };
+    });
+  }
+  // Un vrai clic d'abord : sans lui, Chrome laisse le traitement du son (AudioContext) en pause
+  document.getElementById('go').addEventListener('click', async () => {
+    try {
+      const octets = new Uint8Array(await (await fetch('/medias/pistes/' + (p.get('fichier') || 'ton-puis-voix.mp4'))).arrayBuffer());
+      resultat.pistes = pistesDe(octets);
+      const info = STP.fmp4.lireInit(octets);
+      resultat.piste = info && info.piste;   // celle que Réplique décode
+      const v = document.getElementById('v'), ms = new MediaSource();
+      v.src = URL.createObjectURL(ms);
+      await new Promise((ok) => ms.addEventListener('sourceopen', ok, { once: true }));
+      const sb = ms.addSourceBuffer('audio/mp4; codecs="' + resultat.pistes.map(() => 'mp4a.40.2').join(',') + '"');   // une entrée par piste, sinon Chrome refuse
+      await new Promise((ok, ko) => { sb.addEventListener('updateend', ok, { once: true }); sb.addEventListener('error', ko, { once: true }); sb.appendBuffer(octets); });
+      ms.endOfStream();
+      await v.play();
+      const ctx = new AudioContext(), flux = v.captureStream();
+      const analyse = new AnalyserNode(ctx, { fftSize: 4096 });
+      ctx.createMediaStreamSource(new MediaStream([flux.getAudioTracks()[0]])).connect(analyse);
+      const spectre = new Float32Array(analyse.frequencyBinCount), bin = Math.round(440 / (ctx.sampleRate / analyse.fftSize));
+      setInterval(() => {
+        analyse.getFloatFrequencyData(spectre);
+        let total = -Infinity; for (let i = 2; i < spectre.length; i++) total = Math.max(total, spectre[i]);   // le plus fort (en dB, négatif)
+        resultat.trames++;
+        if (spectre[bin] > -50 && spectre[bin] >= total - 3) resultat.ton++;          // la tonalité domine
+        if (total < -85) resultat.silences++;                                           // presque rien : silence entre deux répliques
+      }, 50);
+    } catch (e) { const v = document.getElementById('v'); resultat.erreurs.push(String(e) + (v.error ? ' | ' + v.error.code + ' ' + v.error.message : '')); }
+  });
+</script>
+</body>
+</html>

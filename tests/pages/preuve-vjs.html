@@ -87,6 +87,36 @@
     return preuve;
   };
 
+  // Ce que Réplique a retenu entre a et b (s) : la part de trames presque silencieuses (une voix en a entre ses
+  // répliques ; une tonalité continue, aucune)
+  window.__sonRetenu = (a, b) => {
+    const s = ligne.suites.find((x) => x.k0 <= a * F && x.k1 >= b * F);
+    if (!s) return null;
+    const e = STP.energies(ligne.extraire(s, Math.round(a * F), Math.round(b * F)));
+    return +(e.filter((x) => x < -45).length / Math.max(1, e.length)).toFixed(2);
+  };
+  // Ce que Chrome joue vraiment (après un clic : sans lui, le traitement du son reste en pause)
+  window.__joue = { trames: 0, silences: 0 };
+  document.addEventListener('click', () => {
+    if (window.__ecoute) return;
+    window.__ecoute = true;
+    const v = document.querySelector('video'), ctx = new AudioContext(), flux = v.captureStream();
+    const brancher = () => {
+      const piste = flux.getAudioTracks()[0];
+      if (!piste) return;
+      const analyse = new AnalyserNode(ctx, { fftSize: 2048 }), buf = new Float32Array(analyse.fftSize);
+      ctx.createMediaStreamSource(new MediaStream([piste])).connect(analyse);
+      setInterval(() => {
+        if (v.paused) return;
+        analyse.getFloatTimeDomainData(buf);
+        let e = 0; for (const x of buf) e += x * x;
+        window.__joue.trames++;
+        if (10 * Math.log10(e / buf.length + 1e-12) < -45) window.__joue.silences++;
+      }, 50);
+    };
+    if (flux.getAudioTracks().length) brancher(); else flux.addEventListener('addtrack', brancher, { once: true });
+  });
+
   window.__lecteur = { erreurs: [] };
   const joueur = videojs('v', { muted: true, html5: { vhs: { overrideNative: true }, nativeAudioTracks: false, nativeVideoTracks: false } });
   joueur.on('error', () => window.__lecteur.erreurs.push(String(joueur.error() && joueur.error().message)));

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Voltron, le défenseur légendaire - Saison 4 en streaming VF</title>
+<style>body { margin: 0; background: #151a2e; color: #eef; font-family: system-ui, sans-serif; } iframe { border: 0; width: 700px; height: 420px; margin: 10px; }</style>
+<p style="margin: 10px">Comme le site de séries du 30 nov. : l'épisode en VF, son lecteur dans le cadre d'un autre site, au titre d'un nom de fichier.</p>
+<iframe id="lecteur" allow="fullscreen; autoplay"></iframe>
+<script>
+  const p = new URLSearchParams(location.search);
+  document.getElementById('lecteur').src = 'http://localhost:4791/pages/hls.html?flux=' + encodeURIComponent(p.get('flux') || '/medias/hls-separe/master.m3u8')
+    + '&titre=' + encodeURIComponent('Voltron.Legendary.Defender.S04E01.1080p.mp4');
+</script>
+</html>

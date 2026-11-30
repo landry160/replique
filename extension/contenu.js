@@ -104,26 +104,37 @@
     return !v.muted && v.volume > 0;
   }
 
-  // Langue du film entendue par Whisper, retenue quand elle se confirme : deux extraits de plus que l'autre langue,
-  // ou un seul s'il dit comme le titre de la page (un seul extrait de musique peut se tromper). Ensuite, elle est
-  // imposée à Whisper pour tout le film.
-  function voterLangue(l) {
-    if (l !== 'fr' && l !== 'en') return;
-    const v = C.votesLangue, autre = l === 'fr' ? 'en' : 'fr';
-    v[l]++;
-    if (v[l] - v[autre] >= 2 || (v[autre] === 0 && STP.devinerLangue(document.title) === l)) C.langueEntendue = l;
+  // Ce que les titres disent de la langue du film : celui de l'onglet d'abord (« … VF » sans « VOST » : doublé en
+  // français), puis celui du cadre du lecteur (souvent un nom de fichier) ; null s'ils ne disent rien
+  function indiceLangue() {
+    const titres = (titreOnglet + ' ' + document.title).trim();
+    if (/\bVF[FQI]?\b/i.test(titres) && !/\bVOST/i.test(titres)) return 'fr';
+    return STP.devinerLangue(titreOnglet) || STP.devinerLangue(document.title) || null;
   }
-  function oublierLangueEntendue() { C.langueEntendue = null; C.votesLangue = { fr: 0, en: 0 }; }
 
-  // Langue du film : choisie dans le panneau, sinon entendue par Whisper, sinon devinée d'après le titre de la page
+  // Langue du film entendue par Whisper, retenue quand elle se confirme, puis imposée à Whisper. Seule une écoute
+  // LIBRE compte : imposée, Whisper répond ce qu'on lui impose (défaut vu le 30 nov. : une intro musicale « entendue »
+  // en anglais sur un épisode en VF, l'anglais retenu, puis imposé et « confirmé » 37 fois sur 37 ; Whisper forcé en
+  // anglais traduisait la voix française, aussitôt retraduite en français : des phrases à côté de ce qui est dit).
+  // Retenue : deux extraits de plus que l'autre langue (quatre si les titres disent l'autre langue), ou dès qu'elle
+  // égale l'autre si les titres la disent. Un extrait libre qui la contredit la fait réécouter librement.
+  function voterLangue(l, libre) {
+    if (!libre || (l !== 'fr' && l !== 'en')) return;
+    const v = C.votesLangue, autre = l === 'fr' ? 'en' : 'fr', indice = indiceLangue();
+    // Contredite par une écoute libre : on recompte depuis là (deux extraits suffisent pour corriger)
+    if (C.langueEntendue && C.langueEntendue !== l) { C.langueEntendue = null; v.fr = 0; v.en = 0; }
+    if (!C.srcVotes && C.video) C.srcVotes = C.video.currentSrc || C.video.src || '';   // la vidéo dont on parle
+    v[l]++;
+    if (v[l] - v[autre] >= (indice === autre ? 4 : 2) || (indice === l && v[l] >= v[autre])) C.langueEntendue = l;
+  }
+  function oublierLangueEntendue() { C.langueEntendue = null; C.votesLangue = { fr: 0, en: 0 }; C.langueImposee = null; C.srcVotes = null; }
+
+  // Langue du film : choisie dans le panneau, sinon entendue par Whisper, sinon devinée d'après les titres
   function langueDuFilm() {
     if (reglages.langueFilm === 'fr' || reglages.langueFilm === 'en') return reglages.langueFilm;
     if (C.langueEntendue) return C.langueEntendue;
     const meta = (s) => { const m = document.querySelector(s); return m ? (m.getAttribute('content') || '') : ''; };
-    // « VF » sans « VOST » : doublé en français
-    const titres = (titreOnglet + ' ' + document.title).trim();
-    if (/\bVF[FQI]?\b/i.test(titres) && !/\bVOST/i.test(titres)) return 'fr';
-    return STP.devinerLangue(titreOnglet) || STP.devinerLangue(document.title)
+    return indiceLangue()
       || STP.devinerLangue(meta('meta[property="og:title"]') + ' ' + meta('meta[name="description"]'))
       || (/^en/i.test(navigator.language || '') ? 'en' : 'fr');
   }
@@ -943,22 +954,35 @@
       this.enVol++;
       this.journal.morceaux++;
       const debut = m.a / F;
-      // Langue choisie dans le panneau ; sinon celle que Whisper a déjà reconnue pour ce film (et confirmée) ;
-      // sinon aucune : Whisper la reconnaît lui-même
-      const langue = reglages.langueFilm === 'fr' || reglages.langueFilm === 'en' ? reglages.langueFilm : C.langueEntendue;
+      // Langue choisie dans le panneau ; sinon celle que Whisper a reconnue pour ce film (et confirmée), sauf un extrait
+      // sur trois écouté librement (une langue mal retenue se corrige) ; sinon aucune : Whisper la reconnaît lui-même
+      const choisie = reglages.langueFilm === 'fr' || reglages.langueFilm === 'en';
+      const controle = !choisie && !!C.langueEntendue && (this.controles = (this.controles || 0) + 1) % 3 === 0;
+      const langue = choisie ? reglages.langueFilm : controle ? null : C.langueEntendue;
+      if (!choisie && langue) C.langueImposee = langue;
+      const generation = this.generation;
       versFond({ type: 'transcrire', wav: STP.enBase64(STP.wav16(m.pcm)), langue }).then(async (rep) => {
         this.enVol--;
         if (this.arrete) return;
+        if (generation !== this.generation) { this.lancerMorceaux(); return; }   // parti avant un « tout refaire »
         if (!rep || !rep.ok) { this.echecMorceau(m, rep); return; }
         this.echecs = 0;
         let reps = STP.repliquesDepuisWhisper(rep.segments, rep.mots, debut);
         const entendue = STP.langueCourte(rep.langue);
-        voterLangue(entendue);
+        voterLangue(entendue, !langue);
+        // L'écoute libre a corrigé la langue retenue : ce qui a été préparé en imposant l'autre est faux (traduit deux
+        // fois) ; on refait tout ce qui n'est pas encore joué
+        if (!choisie && C.langueImposee && C.langueEntendue && C.langueEntendue !== C.langueImposee) {
+          this.journal.langueCorrigee = C.langueImposee + '>' + C.langueEntendue;
+          C.langueImposee = null;
+          this.recommencer();
+          return;
+        }
         // Un extrait de musique ou de bruit est parfois « entendu » dans une autre langue (vu le 24 nov. : alerte
         // de traduction sur un film en français) : hors du français et de l'anglais, on garde la langue du film
         const de = entendue === 'fr' || entendue === 'en' ? entendue : langueDuFilm(), vers = reglages.langueSous;
         if (reps.length && de && vers && de !== vers) reps = await traduireRepliques(reps, de, vers);
-        if (this.arrete) return;
+        if (this.arrete || generation !== this.generation) return;
         const t = +this.video.currentTime.toFixed(2);
         for (const c of reps) c.pretA = t;
         C.ia.ajouter(reps);
@@ -989,6 +1013,7 @@
     }
     recommencer() {
       this.langues = reglages.langueFilm + '>' + reglages.langueSous;
+      this.generation = (this.generation || 0) + 1;   // les extraits encore chez Groq ne comptent plus
       C.ia.vider();
       this.pris = new STP.Intervalles(); this.couverts = new STP.Intervalles();
       this.lancerMorceaux();
@@ -1502,10 +1527,15 @@
     const r = C.video.getBoundingClientRect();
     if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) C.souris = Date.now();
   }, { capture: true, passive: true });
-  // Autre vidéo sur le même lecteur (YouTube change de vidéo sans recharger la page) : on réécoute la langue
+  // Autre vidéo sur le même lecteur (YouTube change de vidéo sans recharger la page) : on réécoute la langue. Un titre
+  // qui change sur la MÊME vidéo (titre posé par le lecteur, compteur de notifications) n'en est pas une : vu le 30 nov.,
+  // la langue retenue était effacée en pleine lecture, puis devinée d'après la langue du navigateur.
   setInterval(() => {
     if (document.title === C.titre) return;
+    const premier = !C.titre;   // première lecture du titre (vide au tout début) : pas une autre vidéo
     C.titre = document.title;
+    if (premier) return;
+    if (C.srcVotes && C.video && (C.video.currentSrc || C.video.src || '') === C.srcVotes) return;
     oublierLangueEntendue();
     if (C.live && C.mode === 'gratuit' && reglages.langueFilm === 'auto' && langueDuFilm() !== C.live.de) lancerEcouteGratuite();
   }, 2000);
@@ -1598,7 +1628,7 @@
             mode: C.mode, temps: C.video.currentTime, texte: C.dernierTexte, natif: !!(C.affichage && C.affichage.natif),
             repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null })),
             pre: C.pre ? C.pre.debogage() : null, secours: !!C.secours, message: C.message, ton: C.ton,
-            langueFilm: langueDuFilm(), reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
+            langueFilm: langueDuFilm(), langueEntendue: C.langueEntendue, titreVu: C.titre, reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
             zoneBas: C.affichage ? C.affichage.zone.style.paddingBottom : null, styleBoite: C.affichage ? C.affichage.boite.className : null,
             ponctuation: C.live ? { ...C.live.ponctuation } : null,
             ecoute: { firefox, possible: ecouteGratuitePossible, locale: reconnaissanceLocale, langues: languesFirefox },

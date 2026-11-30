@@ -146,6 +146,28 @@ for (const [nom, video, audio, codecs] of [
   writeFileSync(join(d, 'master.m3u8'), '#EXTM3U\n#EXT-X-VERSION:7\n' +
     '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio/index.m3u8"\n' +
     '#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360,CODECS="vp09.00.10.08,opus",AUDIO="aud"\nvideo/index.m3u8\n', 'utf8');
+  // Le même flux deux fois à la suite, avec une rupture (long.m3u8) : assez d'extraits pour les tests de langue
+  // (retenue, imposée, contrôlée, corrigée), sans rien réencoder
+  for (const sous of ['video', 'audio']) {
+    const l = readFileSync(join(d, sous, 'index.m3u8'), 'utf8').split(/\r?\n/);
+    const tete = l.filter((x) => /^#EXT(M3U|-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|PLAYLIST-TYPE|MAP))/.test(x));
+    const corps = []; for (let i = 0; i < l.length; i++) if (/^#EXTINF/.test(l[i])) corps.push(l[i], l[i + 1]);
+    writeFileSync(join(d, sous, 'long.m3u8'), [...tete, ...corps, '#EXT-X-DISCONTINUITY', l.find((x) => /^#EXT-X-MAP/.test(x)), ...corps, '#EXT-X-ENDLIST', ''].join('\n'), 'utf8');
+  }
+  writeFileSync(join(d, 'long.m3u8'), readFileSync(join(d, 'master.m3u8'), 'utf8').replace('audio/index.m3u8', 'audio/long.m3u8').replace('video/index.m3u8', 'video/long.m3u8'), 'utf8');
+}
+
+// Deux pistes de son dans un même fichier (un film « MULTI », VF + VO) : une tonalité continue et la voix, dans les
+// deux ordres, la seconde marquée « par défaut » ; et la voix seule (témoin). Preuve pistes-audio, dans le vrai Chrome.
+{
+  const d = join(sortie, 'pistes'); mkdirSync(d, { recursive: true });
+  const ton = ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=' + dureeTxt];
+  const fmp4 = ['-c:a', 'aac', '-b:a', '96k', '-ar', '44100', '-ac', '1', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '2000000'];
+  ffmpeg([...ton, '-i', join(sortie, 'parole.wav'), '-map', '0:a', '-map', '1:a', ...fmp4, '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=fre',
+    '-disposition:a:0', '0', '-disposition:a:1', 'default', join(d, 'ton-puis-voix.mp4')]);
+  ffmpeg([...ton, '-i', join(sortie, 'parole.wav'), '-map', '1:a', '-map', '0:a', ...fmp4, '-metadata:s:a:0', 'language=fre', '-metadata:s:a:1', 'language=eng',
+    '-disposition:a:0', '0', '-disposition:a:1', 'default', join(d, 'voix-puis-ton.mp4')]);
+  ffmpeg(['-i', join(sortie, 'parole.wav'), ...fmp4, '-metadata:s:a:0', 'language=fre', join(d, 'voix-seule.mp4')]);
 }
 
 // Flux .ts H.264 + AAC, comme celui du site de séries du 30 nov. (Video.js les convertit lui-même ; preuve

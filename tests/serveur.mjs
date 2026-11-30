@@ -113,6 +113,10 @@ function langueEntendue(chemin, imposee) {
   if (imposee) return { fr: 'french', en: 'english' }[imposee] || imposee;
   if (chemin.startsWith('/groq-nn/')) return appelsNn++ === 0 ? 'nynorsk' : 'french';
   if (chemin.startsWith('/groq-en/')) return appelsNn++ === 0 ? 'english' : 'french';
+  // /groq-intro-en/ : les TROIS premiers extraits écoutés librement sont « entendus » en anglais (générique, musique),
+  // puis du français (vu le 30 nov. sur un épisode en VF). Trois : avec deux extraits chez Groq à la fois, l'anglais
+  // est sûr d'être retenu avant la première réponse française (deux faisaient de l'ordre des réponses un hasard)
+  if (chemin.startsWith('/groq-intro-en/')) return appelsNn++ < 3 ? 'english' : 'french';
   return 'english';
 }
 
@@ -305,7 +309,7 @@ export function demarrer(port = PORT) {
       if (chemin === '/__sante') { res.writeHead(200).end('ok'); return; }
       if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; appelsLents = 0; groq = GROQ_DEFAUT(); } json(res, 200, copie); return; }
       if (chemin === '/__groq' && req.method === 'POST') { groq = { ...GROQ_DEFAUT(), ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
-      if (/^\/groq(-nn|-en|-lent|-limite)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
+      if (/^\/groq(-nn|-en|-intro-en|-lent|-limite)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
       if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
       if (chemin === '/__amo' && req.method === 'POST') { amo = { rejet: false, refus: false, envois: {}, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
