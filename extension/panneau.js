@@ -408,13 +408,24 @@
 
   // Une nouvelle version existe (lue sur GitHub une fois par jour au plus, par le service de fond) : une ligne, qui mène
   // à la page de la version (le paquet pour Chrome, le .xpi pour Firefox)
+  function annoncer(texte, action, faire) {
+    $('#texte-version').textContent = texte;
+    $('#nouvelle-version .aller').textContent = action;
+    const b = $('#nouvelle-version');
+    b.onclick = faire;
+    b.hidden = false;
+  }
+  const plusRecente = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
   async function verifierVersion() {
+    // Les fichiers sont déjà ceux d'une version plus récente (script « Mettre à jour Réplique » dans Chrome et Edge),
+    // mais l'extension tourne encore sur l'ancienne : un clic la relance (plus besoin d'aller dans chrome://extensions)
+    try {
+      const disque = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();
+      if (plusRecente(disque.version, chrome.runtime.getManifest().version)) { annoncer('Réplique ' + disque.version + ' est prête', 'Relancer', () => chrome.runtime.reload()); return; }
+    } catch (e) { /* rien */ }
     const r = await chrome.runtime.sendMessage({ type: 'version?' }).catch(() => null);
     if (!r || !r.version || !r.adresse) return;
-    $('#texte-version').textContent = 'Réplique ' + r.version + ' est disponible';
-    const b = $('#nouvelle-version');
-    b.onclick = () => chrome.tabs.create({ url: r.adresse });
-    b.hidden = false;
+    annoncer('Réplique ' + r.version + ' est disponible', 'Mettre à jour', () => chrome.tabs.create({ url: r.adresse }));
   }
 
   init();

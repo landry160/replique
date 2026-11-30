@@ -85,3 +85,29 @@ test('Nouvelle version : sans session GitHub, rien ; avec, une ligne qui mène �
   await panneau.waitForTimeout(300);
   await expect(panneau.locator('#nouvelle-version')).toBeHidden();
 });
+
+// Chrome et Edge : le script « Mettre à jour Réplique » (outils/mettre-a-jour.ps1) remplace les fichiers ; l'extension
+// tourne encore sur l'ancienne version. Le panneau, lui, est relu depuis le disque : il le voit et propose de relancer.
+test('Fichiers déjà remplacés par une version plus récente : le panneau propose « Relancer », qui relance l’extension', async ({ page, fond, context }) => {
+  await page.goto('/pages/video.html?src=/medias/film.webm');
+  const id = fond.url().split('/')[2];
+  const panneau = await context.newPage();
+  // Le manifeste « sur le disque » est celui d'une version plus récente ; la relance est observée au lieu d'être faite
+  // (Chrome ne relance pas une extension chargée en ligne de commande)
+  await panneau.addInitScript(() => {
+    const lire = window.fetch.bind(window);
+    window.fetch = (u, o) => (String(u).endsWith('/manifest.json') ? Promise.resolve(new Response(JSON.stringify({ name: 'Réplique', version: '9.9.10' }))) : lire(u, o));
+    window.__relances = 0;
+    chrome.runtime.reload = () => { window.__relances++; };
+  });
+  await panneau.goto(`chrome-extension://${id}/panneau.html`);
+  await expect(panneau.locator('#texte-version')).toHaveText('Réplique 9.9.10 est prête');
+  await expect(panneau.locator('#nouvelle-version .aller')).toHaveText('Relancer');
+  await panneau.click('#nouvelle-version');
+  expect(await panneau.evaluate(() => window.__relances)).toBe(1);
+  // Témoin : sans fichiers plus récents, rien (pas de session GitHub dans ce test)
+  const autre = await context.newPage();
+  await autre.goto(`chrome-extension://${id}/panneau.html`);
+  await autre.waitForTimeout(800);
+  await expect(autre.locator('#nouvelle-version')).toBeHidden();
+});
