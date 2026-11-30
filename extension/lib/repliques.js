@@ -79,8 +79,14 @@
     return (espace >= 0 && espace < 20 ? bout.slice(espace + 1) : bout).trim();
   };
 
-  // Phrases que Whisper invente dans les silences et la musique
-  const HALLUCINATIONS = /amara\.org|sous-titr(?:es|age)\s+(?:réalisés|realises|par|fait)|merci d'avoir regardé|thanks? (?:you )?for watching|subtitles by|transcribed by|^\W*♪+\W*$|^\W*$/i;
+  // Phrases que Whisper invente dans les silences et la musique (les plus connues, en français et en anglais). Pas
+  // « Merci. » ni « Thank you. » seuls : ils se disent aussi pour vrai (le tri voix/musique s'en charge, audio.js).
+  const HALLUCINATIONS = new RegExp([
+    'amara\\.org', 'sous-titr(?:es|age)\\s+(?:réalisés|realises|par|fait|st\\W*\\d|soci[ée]t[ée]|fr\\b)', 'radio-canada',
+    "merci d'avoir (?:regardé|écouté|suivi)", "n'oubliez pas de (?:vous abonner|liker|mettre un pouce)", 'abonnez-vous',
+    'thanks? (?:you )?for watching', 'please subscribe', 'like and subscribe', 'subtitles by', 'transcribed by', 'translated by',
+    '^\\W*♪+\\W*$', '^\\W*$',
+  ].join('|'), 'i');
 
   function decouper(texte, max) {
     const t = texte.replace(/[ \t\r\n]+/g, ' ').trim();
@@ -130,7 +136,10 @@
     for (const s of segments || []) {
       const texte = STP.typo(s.text);
       if (!texte || HALLUCINATIONS.test(texte)) continue;
+      // Pas une voix selon Whisper lui-même ; très peu sûr ; ou des mots qui se répètent en boucle (compression)
       if ((s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -0.8) continue;
+      if ((s.avg_logprob ?? 0) < -1.1 || (s.compression_ratio ?? 0) > 2.4) continue;
+      const confiance = { lp: s.avg_logprob ?? 0, nsp: s.no_speech_prob ?? 0 };   // pour le tri voix/musique
       // Les mots affinent le début et la fin (les segments de Whisper débordent souvent)
       const siens = listeMots.filter((m) => m.end > s.start - 0.05 && m.start < s.end + 0.05);
       const debut = siens.length ? Math.max(s.start - 0.05, siens[0].start) : s.start;
@@ -143,7 +152,7 @@
         const n = p.split(' ').length, h = heures.slice(k, k + n);
         k += n;
         const d = h.length ? h[0].t0 : debut, f = h.length ? Math.max(h[h.length - 1].t1, d + 0.3) : fin;
-        res.push({ debut: debutExtrait + d, fin: debutExtrait + f, texte: p, mots: h.map((x) => ({ t0: debutExtrait + x.t0, t1: debutExtrait + x.t1 })) });
+        res.push({ debut: debutExtrait + d, fin: debutExtrait + f, texte: p, confiance, mots: h.map((x) => ({ t0: debutExtrait + x.t0, t1: debutExtrait + x.t1 })) });
       }
     }
     // Lisibilité : au moins 0,9 s à l'écran, un peu de marge après la voix, jamais de chevauchement

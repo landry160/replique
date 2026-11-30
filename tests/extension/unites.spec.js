@@ -286,3 +286,53 @@ test('Recalage (calcul seul, sur la vraie voix du film) : décalages et vitesses
   expect(r.hasard.ok).toBe(false);   // des répliques sans rapport avec le son : on ne déplace rien
   expect(r.silence).toMatchObject({ ok: false, raison: 'peu de son' });
 });
+
+// Demande du 30 nov. : « ça a écrit une phrase, mais la phrase n'a jamais été dite ; c'était juste de la musique ».
+test('Whisper : phrases inventées connues, répétitions en boucle et réponses très peu sûres écartées ; la confiance est gardée', async ({ page }) => {
+  const r = await page.evaluate(() => STP.repliquesDepuisWhisper([
+    { start: 0, end: 2, text: ' Sous-titrage Société Radio-Canada', no_speech_prob: 0.1, avg_logprob: -0.3 },
+    { start: 2, end: 4, text: " Abonnez-vous et n'oubliez pas de liker !", no_speech_prob: 0.1, avg_logprob: -0.3 },
+    { start: 4, end: 6, text: ' la la la la la la la la la la la la', no_speech_prob: 0.1, avg_logprob: -0.3, compression_ratio: 3.1 },
+    { start: 6, end: 8, text: ' Quelque chose de très incertain.', no_speech_prob: 0.1, avg_logprob: -1.3 },
+    { start: 8, end: 10, text: ' Merci.', no_speech_prob: 0.05, avg_logprob: -0.25, compression_ratio: 0.8 },
+    { start: 10, end: 12, text: ' Je ne détecte aucun biorythme.', no_speech_prob: 0.4, avg_logprob: -0.6 },
+  ], [], 0));
+  expect(r.map((c) => c.texte)).toEqual(['Merci.', 'Je ne détecte aucun biorythme.']);   // « Merci. » se dit aussi pour vrai
+  expect(r.map((c) => c.confiance)).toEqual([{ lp: -0.25, nsp: 0.05 }, { lp: -0.6, nsp: 0.4 }]);
+});
+
+test('Voix ou musique : une « réplique » sur une musique tenue est écartée, sur une voix gardée ; la musique sans parole est repérée', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const F = STP.FREQ, pcm = new Float32Array(15 * F);
+    // 0-5 s : musique tenue (mélodie continue) ; 5-10 s : « voix » (syllabes de 150 ms, creux de 100 ms) ;
+    // 10-15 s : musique rythmée (notes de 400 ms, creux de 100 ms)
+    for (let i = 0; i < 5 * F; i++) pcm[i] = 0.2 * Math.sin(2 * Math.PI * (392 + 98 * Math.floor((i / F) * 2 % 4)) * i / F);
+    for (let i = 5 * F; i < 10 * F; i++) { const p = ((i - 5 * F) / F) % 0.25; pcm[i] = p < 0.15 ? 0.3 * Math.sin(2 * Math.PI * 220 * i / F) : 0; }
+    for (let i = 10 * F; i < 15 * F; i++) { const p = ((i - 10 * F) / F) % 0.5; pcm[i] = p < 0.4 ? 0.2 * Math.sin(2 * Math.PI * 330 * i / F) : 0; }
+    const sur = { lp: -0.2, nsp: 0.02 }, incertain = { lp: -0.7, nsp: 0.4 };
+    const c = (debut, fin, texte, confiance) => ({ debut, fin, texte, confiance });
+    const creux = [[0, 5], [5, 10], [10, 15]].map(([a, b]) => +STP.partCreux(pcm, a * F, b * F).toFixed(2));
+    const tri = (reps) => STP.trierVoixMusique(reps, pcm, 100);   // l'extrait commence à 100 s dans la vidéo
+    return {
+      creux,
+      surMusiqueTenue: tri([c(100.5, 104.5, 'Phrase inventée.', sur)]),
+      surVoix: tri([c(105.2, 109.8, 'Une vraie réplique.', incertain)]),
+      surRythmeIncertain: tri([c(110.2, 114.8, 'Phrase inventée.', incertain)]).repliques.length,
+      surRythmeSur: tri([c(110.2, 114.8, 'Paroles de la chanson.', sur)]).repliques.length,
+    };
+  });
+  expect(r.creux[0]).toBeLessThan(0.12);                                  // témoin : la mesure voit la musique tenue…
+  expect(r.creux[1]).toBeGreaterThan(0.3);                                // …la voix…
+  expect(r.creux[2]).toBeGreaterThanOrEqual(0.12); expect(r.creux[2]).toBeLessThan(0.22);   // …et la musique rythmée entre les deux
+  expect(r.surMusiqueTenue.repliques).toEqual([]);                        // inventée sur la musique : écartée même « sûre »
+  expect(r.surMusiqueTenue.ecartees).toBe(1);
+  expect(r.surVoix.repliques.map((x) => x.texte)).toEqual(['Une vraie réplique.']);   // une voix : gardée même incertaine
+  expect(r.surRythmeIncertain).toBe(0);                                   // musique rythmée : écartée si Whisper doute…
+  expect(r.surRythmeSur).toBe(1);                                         // …gardée s'il est sûr (une chanson)
+  // La musique tenue, sans réplique gardée, devient « musique » ; la voix n'en est pas
+  const m = r.surVoix.musiques;
+  expect(m.length).toBeGreaterThanOrEqual(1);
+  expect(m[0]).toMatchObject({ musique: true, texte: '' });
+  expect(m[0].debut).toBeLessThan(100.1); expect(m[0].fin).toBeGreaterThan(104.9); expect(m[0].fin).toBeLessThan(105.3);
+  expect(m.some((x) => x.debut < 109.5 && x.fin > 105.5)).toBe(false);
+});

@@ -175,6 +175,59 @@
     return false;
   };
 
+  // Une voix, ou une musique ? (Scheirer et Slaney, 1997) Sur des trames de 20 ms, une voix laisse des creux entre ses
+  // syllabes et ses mots (trames sous la moitié de l'énergie moyenne) ; une musique tenue, presque aucun. Mesuré le
+  // 30 nov. : de 27 à 65 % de creux sur nos répliques, 0 % sur une mélodie. Indices dans pcm ; null si trop court.
+  STP.partCreux = function (pcm, a, b) {
+    const t = Math.round(F * 0.02), e = [];
+    for (let i = Math.max(0, a); i + t <= Math.min(pcm.length, b); i += t) {
+      let s = 0;
+      for (let j = i; j < i + t; j++) s += pcm[j] * pcm[j];
+      e.push(s / t);
+    }
+    if (e.length < 10) return null;
+    const m = e.reduce((x, y) => x + y, 0) / e.length;
+    return e.filter((x) => x < 0.5 * m).length / e.length;
+  };
+
+  // Les répliques de Whisper confrontées au son de l'extrait (vu le 30 nov. : « une phrase jamais dite, c'était juste
+  // de la musique » ; Whisper invente des phrases sur la musique, parfois très sûr de lui) :
+  // - son presque sans creux (moins de 12 %) : ce n'est pas une voix, la réplique est écartée ;
+  // - un peu plus varié (moins de 22 % : musique rythmée, ou voix sur de la musique) : gardée seulement si Whisper en
+  //   est sûr ;
+  // - au-delà : une voix.
+  // Les plages sonores de 2,5 s et plus, sans réplique gardée et presque sans creux, deviennent « musique ».
+  STP.trierVoixMusique = function (reps, pcm, debutExtrait) {
+    const idx = (t) => Math.round((t - debutExtrait) * F);
+    const repliques = [];
+    let ecartees = 0;
+    for (const c of reps) {
+      const p = STP.partCreux(pcm, idx(c.debut), idx(c.fin));
+      const conf = c.confiance || {}, sur = (conf.lp ?? 0) >= -0.5 && (conf.nsp ?? 0) <= 0.3;
+      if (p !== null && (p < 0.12 || (p < 0.22 && !sur))) ecartees++;
+      else repliques.push(c);
+    }
+    // Trames sonores (au-dessus de -46 dB) que ne couvre aucune réplique gardée (à 0,2 s près)
+    const e = STP.energies(pcm), pas = 0.02, musiques = [];
+    const couvert = (t) => repliques.some((c) => t >= c.debut - 0.2 && t <= c.fin + 0.2);
+    let debut = -1, dernier = -1;
+    const clore = () => {
+      if (debut >= 0 && (dernier - debut + 1) * pas >= 2.5) {
+        const a = debutExtrait + debut * pas, b = debutExtrait + (dernier + 1) * pas;
+        const p = STP.partCreux(pcm, idx(a), idx(b));
+        if (p !== null && p < 0.22) musiques.push({ debut: +a.toFixed(3), fin: +b.toFixed(3), texte: '', musique: true });
+      }
+      debut = -1;
+    };
+    for (let i = 0; i < e.length; i++) {
+      const sonore = e[i] > -46 && !couvert(debutExtrait + i * pas);
+      if (sonore) { if (debut < 0) debut = i; dernier = i; }
+      else if (debut >= 0 && i - dernier > 10) clore();   // un trou de plus de 0,2 s ferme la plage
+    }
+    clore();
+    return { repliques, musiques, ecartees };
+  };
+
   // Moment le plus calme entre a et b (indices dans pcm) pour couper sans trancher un mot
   STP.pointCalme = function (pcm, a, b) {
     const t = Math.round(F * 0.02);

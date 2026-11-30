@@ -239,7 +239,16 @@
         '.depot{position:absolute;inset:8px;border:2px dashed rgba(245,201,157,.85);border-radius:14px;display:none;align-items:center;justify-content:center;' +
         'font:600 18px/1.3 "STP Inter","Segoe UI",system-ui,sans-serif;color:#fff;background:rgba(182,95,39,.26);text-shadow:0 1px 3px #000}' +
         '.depot.visible{display:flex}' +
-        '@media (prefers-reduced-motion:reduce){.puce,.suivi .mot{transition:none}.carte.entree,.mot.nouveau{animation:none}}';
+        // De la musique, sans parole (demande du 30 nov.) : une petite plaque discrète, barres cuivrées qui bougent au
+        // rythme lent d'un égaliseur, le mot en italique ; arrêtées en pause
+        '.carte.musique{display:inline-flex;align-items:center;gap:.55em;padding:.28em .85em .32em;font-size:.8em;font-weight:500;font-style:italic;letter-spacing:.02em;color:rgba(247,241,236,.84)}' +
+        '.egaliseur{display:inline-flex;align-items:flex-end;gap:.14em;height:.95em}' +
+        '.egaliseur i{display:block;width:.18em;height:.35em;border-radius:.09em;background:linear-gradient(180deg,#F5C99D,#C9773A);animation:stp-eg 1.15s ease-in-out infinite}' +
+        '.egaliseur i:nth-child(2){animation-delay:-.45s}.egaliseur i:nth-child(3){animation-delay:-.8s}.egaliseur i:nth-child(4){animation-delay:-.25s}' +
+        '.zone.pause .egaliseur i{animation-play-state:paused}' +
+        '@keyframes stp-eg{0%,100%{height:.3em}50%{height:.95em}}' +
+        '.boite > span.musique{font-style:italic;opacity:.9}' +
+        '@media (prefers-reduced-motion:reduce){.puce,.suivi .mot{transition:none}.carte.entree,.mot.nouveau{animation:none}.egaliseur i{animation:none;height:.6em}}';
       const element = (classe, texte) => { const el = document.createElement('div'); el.className = classe; if (texte) el.textContent = texte; return el; };
       this.zone = element('zone');
       this.boite = element('boite');
@@ -315,6 +324,7 @@
       // mesure ne voit pas) on les suppose visibles en pause ou quand la souris vient de bouger sur la vidéo
       const commandes = this.mesurerCommandes(r);
       const releve = this.video.paused || Date.now() - C.souris < 2600;
+      if (this.zone.classList.contains('pause') !== this.video.paused) this.zone.classList.toggle('pause', this.video.paused);   // l'égaliseur s'arrête en pause
       const cle = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), this.taille, releve, this.style, Math.round(commandes)].join(',');
       if (cle === this.place) return;
       this.place = cle;
@@ -328,7 +338,29 @@
       if (!this.boite.classList.contains(style)) { this.boite.classList.remove('signature', 'fond', 'contour'); this.boite.classList.add(style); this.aRedessiner = true; }
     }
     // cue : la réplique (pré-écoute), avec l'heure de chaque mot quand on la connaît
+    // De la musique, sans parole : l'indicateur (dans la langue des sous-titres)
+    afficherMusique(langue) {
+      const mot = langue === 'en' ? 'Music' : 'Musique';
+      if (this.natif) { this.texteNatif('♪ ' + mot + ' ♪'); return; }
+      this.boite.lang = langue || '';
+      this.mots = null; this.motCourant = -2; this.derniersMots = [];
+      this.boite.classList.remove('suivi');
+      if (this.style !== 'signature') { const sp = document.createElement('span'); sp.className = 'musique'; sp.textContent = '♪ ' + mot + ' ♪'; this.boite.replaceChildren(sp); return; }
+      const carte = document.createElement('div');
+      carte.className = 'carte musique' + (this.boite.childElementCount ? '' : ' entree');
+      carte.setAttribute('role', 'img'); carte.setAttribute('aria-label', mot);
+      const barres = document.createElement('span');
+      barres.className = 'egaliseur';
+      barres.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < 4; i++) barres.append(document.createElement('i'));
+      const libelle = document.createElement('span');
+      libelle.className = 'etiquette';
+      libelle.textContent = mot;
+      carte.append(barres, libelle);
+      this.boite.replaceChildren(carte);
+    }
     afficher(texte, langue, cue, autre) {
+      if (cue && cue.musique) { this.afficherMusique(langue); return; }
       if (this.natif) { this.texteNatif(autre && texte ? autre + '\n' + texte : texte); return; }
       this.boite.lang = langue || '';
       const lignes = STP.couperLignes(texte);
@@ -445,6 +477,7 @@
     if (C.mode === 'fichier') { const c = C.fichier && C.fichier.repliques.active(t, C.fichier.echelle || 1, +reglages.decalage || 0); return { texte: c ? c.texte : '', cue: null, autre: c ? autreTexte(c, C.fichier) : null }; }
     if (C.mode === 'precis') {
       const c = C.ia.active(t, 1, +reglages.decalage || 0);
+      if (c && c.musique) return { texte: '♪', cue: c };   // de la musique, sans parole
       if (c) return { texte: c.texte, cue: c, autre: autreTexte(c, null) };
       return { texte: C.secours ? C.secours.texteActuel() : '', cue: null };   // rien de prêt ici : l'écoute en direct prend le relais
     }
@@ -459,7 +492,9 @@
     const t = C.video.currentTime, { texte, cue, autre = null } = texteA(t);
     // Redessiner quand le texte change, quand une autre réplique commence (même texte, autres heures de mots),
     // quand sa traduction arrive (deux langues), ou quand le style change
-    if (texte !== C.dernierTexte || cue !== C.derniereCue || autre !== C.dernierAutre || C.affichage.aRedessiner) {
+    // (deux plages de musique qui se suivent restent le même indicateur : pas de nouvelle entrée en fondu)
+    const memeMusique = cue && cue.musique && C.derniereCue && C.derniereCue.musique;
+    if (texte !== C.dernierTexte || (cue !== C.derniereCue && !memeMusique) || autre !== C.dernierAutre || C.affichage.aRedessiner) {
       C.dernierTexte = texte; C.derniereCue = cue; C.dernierAutre = autre; C.affichage.aRedessiner = false;
       C.affichage.afficher(texte, reglages.langueSous, cue, texte ? autre : null);
     }
@@ -513,7 +548,7 @@
   const B = { enCours: false, pause: 0, langueFichier: new WeakMap() };
   const autreLangue = (l) => (l === 'fr' ? 'en' : 'fr');
   function autreTexte(c, fichier) {
-    if (!reglages.deuxLangues || !c) return null;
+    if (!reglages.deuxLangues || !c || c.musique) return null;
     if (c.orig) return c.orig;
     if (autres.has(c)) return autres.get(c);
     const liste = fichier ? fichier.repliques.liste : C.ia.liste;
@@ -531,7 +566,7 @@
   }
   async function traduireAutour(liste, i, de, vers) {
     if (B.enCours || Date.now() < B.pause || i < 0) return;
-    const lot = liste.slice(i, i + 30).filter((x) => !x.orig && !autres.has(x));
+    const lot = liste.slice(i, i + 30).filter((x) => !x.orig && !x.musique && !autres.has(x));
     if (!lot.length) return;
     B.enCours = true;
     try {
@@ -968,8 +1003,14 @@
         if (!rep || !rep.ok) { this.echecMorceau(m, rep); return; }
         this.echecs = 0;
         let reps = STP.repliquesDepuisWhisper(rep.segments, rep.mots, debut);
+        // Phrases inventées sur la musique écartées, plages de musique sans parole repérées (affichées « Musique »)
+        const tri = STP.trierVoixMusique(reps, m.pcm, debut);
+        reps = tri.repliques;
+        this.journal.ecartees = (this.journal.ecartees || 0) + tri.ecartees;
+        this.journal.musiques = (this.journal.musiques || 0) + tri.musiques.length;
         const entendue = STP.langueCourte(rep.langue);
-        voterLangue(entendue, !langue);
+        // Un extrait sans voix (musique, générique) ne vote pas : la langue que Whisper y « entend » ne veut rien dire
+        voterLangue(entendue, !langue && reps.length > 0);
         // L'écoute libre a corrigé la langue retenue : ce qui a été préparé en imposant l'autre est faux (traduit deux
         // fois) ; on refait tout ce qui n'est pas encore joué
         if (!choisie && C.langueImposee && C.langueEntendue && C.langueEntendue !== C.langueImposee) {
@@ -984,6 +1025,7 @@
         if (reps.length && de && vers && de !== vers) reps = await traduireRepliques(reps, de, vers);
         if (this.arrete || generation !== this.generation) return;
         const t = +this.video.currentTime.toFixed(2);
+        reps = reps.concat(tri.musiques);
         for (const c of reps) c.pretA = t;
         C.ia.ajouter(reps);
         this.couverts.ajouter(m.a, m.b);
@@ -1626,7 +1668,7 @@
           if (!C.video) return;
           repondre({
             mode: C.mode, temps: C.video.currentTime, texte: C.dernierTexte, natif: !!(C.affichage && C.affichage.natif),
-            repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null })),
+            repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null, ...(c.musique ? { musique: true } : {}) })),
             pre: C.pre ? C.pre.debogage() : null, secours: !!C.secours, message: C.message, ton: C.ton,
             langueFilm: langueDuFilm(), langueEntendue: C.langueEntendue, titreVu: C.titre, reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
             zoneBas: C.affichage ? C.affichage.zone.style.paddingBottom : null, styleBoite: C.affichage ? C.affichage.boite.className : null,

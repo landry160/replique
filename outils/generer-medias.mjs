@@ -157,6 +157,21 @@ for (const [nom, video, audio, codecs] of [
   writeFileSync(join(d, 'long.m3u8'), readFileSync(join(d, 'master.m3u8'), 'utf8').replace('audio/index.m3u8', 'audio/long.m3u8').replace('video/index.m3u8', 'video/long.m3u8'), 'utf8');
 }
 
+// De la musique sans parole entre deux répliques (de 70 à 90 s, dans la longue pause du film) : une mélodie continue.
+// Whisper y invente des phrases (vu le 30 nov.) ; Réplique doit les écarter et afficher « Musique ». Même image que
+// hls-separe, son à part.
+{
+  const d = join(sortie, 'hls-musique'); mkdirSync(join(d, 'audio'), { recursive: true });
+  ffmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.12*sin(2*PI*(392+98*floor(mod(t*2\\,4)))*t)+0.08*sin(2*PI*(587+73*floor(mod(t*3\\,3)))*t)+0.05*sin(2*PI*196*t)':s=48000:d=20",
+    '-ac', '1', join(d, 'musique.wav')]);
+  ffmpeg(['-i', join(sortie, 'parole.wav'), '-i', join(d, 'musique.wav'), '-filter_complex', '[1]adelay=70000|70000[m];[0][m]amix=inputs=2:normalize=0:duration=first',
+    '-ac', '1', '-ar', '48000', join(d, 'film-musique.wav')]);
+  ffmpeg(['-i', join(d, 'film-musique.wav'), '-c:a', 'libopus', '-b:a', '64k', ...hls()], join(d, 'audio'));
+  writeFileSync(join(d, 'master.m3u8'), '#EXTM3U\n#EXT-X-VERSION:7\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio/index.m3u8"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360,CODECS="vp09.00.10.08,opus",AUDIO="aud"\n../hls-separe/video/index.m3u8\n', 'utf8');
+}
+
 // Deux pistes de son dans un même fichier (un film « MULTI », VF + VO) : une tonalité continue et la voix, dans les
 // deux ordres, la seconde marquée « par défaut » ; et la voix seule (témoin). Preuve pistes-audio, dans le vrai Chrome.
 {
