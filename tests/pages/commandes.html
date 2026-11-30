@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Lecteur aux grandes commandes</title>
+<style>
+  body { margin: 0; background: #0d1020; color: #eef; font-family: system-ui, sans-serif; }
+  .lecteur { position: relative; width: 640px; height: 360px; margin: 20px; background: #000; }
+  .lecteur video { width: 100%; height: 100%; display: block; }
+  /* Comme le lecteur du site de séries (30 nov.) : barre de lecture et boutons dessinés par la page, sur le bas de la
+     vidéo, sur 22 % de sa hauteur ; ils apparaissent en pause et quand la souris bouge, puis s'effacent (opacité) */
+  .commandes { position: absolute; left: 0; right: 0; bottom: 0; height: 80px; padding: 0 16px; box-sizing: border-box;
+    background: linear-gradient(transparent, rgba(0,0,0,.7)); transition: opacity .2s; }
+  .commandes.cache { opacity: 0; }
+  .progression { position: absolute; left: 16px; right: 16px; top: 8px; height: 6px; background: rgba(255,255,255,.3); }
+  .progression div { width: 40%; height: 100%; background: #e00; }
+  .boutons { position: absolute; left: 16px; right: 16px; bottom: 10px; display: flex; gap: 16px; }
+  .boutons button { height: 36px; }
+</style>
+<div class="lecteur" id="lecteur">
+  <video id="v" playsinline muted></video>
+  <div class="commandes" id="commandes"><div class="progression"><div></div></div><div class="boutons"><button>Lecture</button><button>Volume</button><button>Plein écran</button></div></div>
+</div>
+<script>
+  const v = document.getElementById('v'), c = document.getElementById('commandes');
+  v.src = new URLSearchParams(location.search).get('src') || '/medias/film.webm';
+  window.montrer = () => c.classList.remove('cache');
+  window.cacher = () => c.classList.add('cache');
+</script>
+</html>

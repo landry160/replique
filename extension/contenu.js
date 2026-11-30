@@ -257,20 +257,62 @@
       if (this.hote.parentNode !== parent) parent.appendChild(this.hote);
       this.place = '';
     }
+    // Hauteur des commandes du lecteur réellement affichées au bas de la vidéo (barre de lecture, boutons), mesurée au
+    // plus 4 fois par seconde : ce qui est visible par-dessus la vidéo, en remontant depuis le bas tant qu'il y en a.
+    // Vu le 30 nov. : commandes plus hautes que les 15 % prévus, texte posé sur la barre de lecture du lecteur.
+    mesurerCommandes(r) {
+      const t = performance.now();
+      if (t - (this.mesureA || 0) < 250) return this.commandes || 0;
+      this.mesureA = t;
+      const vus = new Map();
+      const visible = (el) => {
+        if (vus.has(el)) return vus.get(el);
+        let ok = true;
+        for (let e = el; e && e.nodeType === 1 && ok; e = e.parentElement) {
+          const s = getComputedStyle(e);
+          if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.15) ok = false;
+        }
+        vus.set(el, ok);
+        return ok;
+      };
+      // Un élément de commande à ce point : par-dessus la vidéo, visible, pas un voile de toute la hauteur
+      const commandeEn = (x, y) => {
+        for (const el of document.elementsFromPoint(x, y)) {
+          if (el === this.video || el === this.hote || el.contains(this.video)) return null;   // dessous : la vidéo et ses cadres
+          const b = el.getBoundingClientRect();
+          if (b.height < 2 || b.height > r.height * 0.45 || b.width < 8) continue;
+          if (visible(el)) return b;
+        }
+        return null;
+      };
+      let haut = 0, vides = 0;
+      try {
+        for (let k = 1; k <= 20 && vides < 2; k++) {   // de 2 % à 40 % de la hauteur, depuis le bas
+          const y = r.bottom - r.height * 0.02 * k;
+          const b = commandeEn(r.left + r.width * 0.5, y) || commandeEn(r.left + r.width * 0.25, y) || commandeEn(r.left + r.width * 0.75, y);
+          if (b) { vides = 0; haut = Math.max(haut, r.bottom - Math.max(b.top, r.top)); } else vides++;
+        }
+      } catch (e) { /* rien */ }
+      this.commandes = Math.min(haut, r.height * 0.45);
+      return this.commandes;
+    }
     positionner() {
       if (this.natif || !this.video) return;
       const r = this.video.getBoundingClientRect(), s = this.hote.style;
       if (r.width < 40 || r.height < 30) { if (s.display !== 'none') s.display = 'none'; this.place = ''; return; }
-      // Commandes du lecteur probablement visibles (vidéo en pause, ou souris bougée sur la vidéo) : le texte monte
+      // Commandes du lecteur : mesurées quand le lecteur dessine les siennes ; sinon (commandes du navigateur, ou que la
+      // mesure ne voit pas) on les suppose visibles en pause ou quand la souris vient de bouger sur la vidéo
+      const commandes = this.mesurerCommandes(r);
       const releve = this.video.paused || Date.now() - C.souris < 2600;
-      const cle = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), this.taille, releve, this.style].join(',');
+      const cle = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), this.taille, releve, this.style, Math.round(commandes)].join(',');
       if (cle === this.place) return;
       this.place = cle;
       s.display = 'block';
       s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = r.width + 'px'; s.height = r.height + 'px';
       const px = Math.max(15, Math.min(40, r.height * 0.045)) * (this.taille || 1);
       this.zone.style.setProperty('--taille', px.toFixed(1) + 'px');
-      this.zone.style.paddingBottom = Math.round(r.height * (releve ? 0.15 : 0.065)) + 'px';
+      const bas = commandes ? commandes + r.height * 0.025 : r.height * (releve ? 0.15 : 0.065);
+      this.zone.style.paddingBottom = Math.round(Math.max(r.height * 0.065, bas)) + 'px';
       const style = { contour: 'contour', boite: 'fond' }[this.style] || 'signature';
       if (!this.boite.classList.contains(style)) { this.boite.classList.remove('signature', 'fond', 'contour'); this.boite.classList.add(style); this.aRedessiner = true; }
     }
