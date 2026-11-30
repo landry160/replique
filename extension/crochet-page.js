@@ -25,6 +25,16 @@
   const typeBoite = (u8) => (u8.length >= 8 ? String.fromCharCode(u8[4], u8[5], u8[6], u8[7]) : '');
   const enteteWebm = (u8) => u8.length >= 4 && u8[0] === 0x1A && u8[1] === 0x45 && u8[2] === 0xDF && u8[3] === 0xA3;
   const decrire = (f) => ({ kind: 'sb', id: f.id, ms: f.ms, mime: f.mime, url: urls.get(f.ms) || null });
+  // Une boîte « moof » (morceau de média) au premier niveau du tampon ?
+  const contientMoof = (u8) => {
+    for (let p = 0; p + 8 <= u8.length;) {
+      if (u8[p + 4] === 0x6d && u8[p + 5] === 0x6f && u8[p + 6] === 0x6f && u8[p + 7] === 0x66) return true;
+      const n = ((u8[p] << 24) | (u8[p + 1] << 16) | (u8[p + 2] << 8) | u8[p + 3]) >>> 0;
+      if (n < 8) return false;
+      p += n;
+    }
+    return false;
+  };
 
   const creerUrl = URL.createObjectURL;
   URL.createObjectURL = function (objet) {
@@ -65,13 +75,19 @@
     if (!f || !SON.test(f.mime)) return;
     const u8 = vue(donnees);
     if (!u8 || !u8.byteLength) return;
-    const t = typeBoite(u8), estInit = t === 'ftyp' || t === 'moov' || enteteWebm(u8);
+    const t = typeBoite(u8), webm = enteteWebm(u8), avecInit = t === 'ftyp' || t === 'moov' || webm;
+    // Certains lecteurs collent l'en-tête devant chaque morceau (vu le 30 nov. : ftyp + moov + moof + mdat d'un
+    // coup). C'est un morceau de son qui porte son en-tête, pas un en-tête seul : il ne fait rien oublier.
+    const colle = avecInit && !webm && contientMoof(u8);
+    const estInit = avecInit && !colle;
     const sonSeul = /^audio\//i.test(f.mime);
     // Image et son mélangés : rien gardé avant l'activation, sauf si le site est déjà activé (« garder »)
-    if (!port && !estInit && !sonSeul && !garderTout) return;
+    // (un morceau collé à son en-tête garde au moins sa place d'en-tête)
+    if (!port && !avecInit && !sonSeul && !garderTout) return;
     let decalage = 0;
     try { decalage = sb.timestampOffset || 0; } catch (e) { /* tampon retiré */ }
-    const m = { kind: 'data', id: f.id, init: estInit, offset: decalage, bytes: u8.slice().buffer };
+    const m = { kind: 'data', id: f.id, init: avecInit, offset: decalage, bytes: u8.slice().buffer };
+    if (colle && !port && !sonSeul && !garderTout) { f.init = m; f.recents = []; f.tronque = false; return; }
     if (estInit) { f.init = m; f.recents = []; f.tronque = false; }
     if (port) envoyer(m);
     else if (!estInit) {

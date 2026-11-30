@@ -56,3 +56,41 @@ test('Allumée en cours de lecture, image et son mélangés : la pré-écoute pr
   expect(d.mode).toBe('precis');
   expect((await journalApi()).filter((j) => j.type === 'transcription').length).toBeGreaterThan(0);
 });
+
+// Vu le 30 nov. (diagnostic de la 0.7.5, même lecteur) : son à part, 8 morceaux reçus, aucun son décodé, aucune erreur.
+// Ce lecteur colle l'en-tête devant chaque morceau de son : Réplique prenait chaque envoi pour un simple en-tête
+// (décodeur refait, son jeté), et le script de la page oubliait, à chaque en-tête, le son gardé avant l'activation.
+async function ouvrirColle(page, fond, charge) {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/colle.html');
+  await page.waitForFunction((c) => document.querySelector('video').readyState >= 1 && window.__lecteur.sonCharge >= c, charge, { timeout: 20_000 });
+  expect(await page.evaluate(() => window.__lecteur.erreurs)).toEqual([]);
+  const onglet = await ongletDe(fond, '/pages/colle.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  return onglet;
+}
+
+test('En-tête collé devant chaque morceau de son : la pré-écoute lit le son (allumée avant la lecture)', async ({ page, fond }) => {
+  test.setTimeout(90_000);
+  const onglet = await ouvrirColle(page, fond, 8);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => document.querySelector('video').play());
+  await expect.poll(async () => (await envoyer(fond, onglet, { type: 'debogage' })).repliques.length, { timeout: 45_000, intervals: [500] }).toBeGreaterThan(0);
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  expect(d.pre.pcmRecu).toBe(true);
+  expect(d.pre.fiches.find((f) => /audio/.test(f.mime)).etat).toBe('ok');
+});
+
+test('En-tête collé devant chaque morceau : le son chargé avant l’activation est gardé, pas seulement le dernier morceau', async ({ page, fond }) => {
+  test.setTimeout(90_000);
+  const onglet = await ouvrirColle(page, fond, 12);   // 3 morceaux de 4 s chargés avant qu'on allume
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  // Sans lire la vidéo : seul le son gardé avant l'activation peut être couvert, du début du film
+  await expect.poll(async () => {
+    const d = await envoyer(fond, onglet, { type: 'debogage' });
+    return d.pre && d.pre.couverts.length ? Math.min(...d.pre.couverts.map((c) => c[0])) : null;
+  }, { timeout: 30_000, intervals: [500] }).toBeLessThan(1);
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  expect(Math.max(...d.pre.couverts.map((c) => c[1]))).toBeGreaterThan(8);
+});

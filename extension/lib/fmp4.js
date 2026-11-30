@@ -186,5 +186,8 @@
     return t === 'ftyp' || t === 'moov';
   }
 
-  STP.fmp4 = { lireInit, lireFragment, estInit };
+  // Un tampon qui porte aussi un morceau de média (moof) : certains lecteurs collent l'en-tête devant chaque morceau
+  function contientFragment(u8) { for (const b of boites(u8, 0, u8.length)) if (b.type === 'moof') return true; return false; }
+
+  STP.fmp4 = { lireInit, lireFragment, estInit, contientFragment };
 })(globalThis);

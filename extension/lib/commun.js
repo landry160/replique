@@ -2,7 +2,8 @@
 (function (racine) {
   'use strict';
   const STP = racine.STP = racine.STP || {};
-  STP.version = '0.7.3';
+  // Celle du manifeste (le diagnostic disait encore 0.7.3 en 0.7.5) ; sans extension (tests unitaires) : inconnue
+  STP.version = (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return 'inconnue'; } })();
 
   STP.enBase64 = function (u8) {
     let s = '';

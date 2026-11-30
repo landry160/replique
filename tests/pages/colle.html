@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Lecteur qui colle l'en-tête devant chaque morceau de son</title>
+<style>
+  body { margin: 0; background: #0d1020; color: #eef; font-family: system-ui, sans-serif; }
+  .lecteur { position: relative; width: 640px; height: 360px; margin: 20px; background: #000; }
+  .lecteur video { width: 100%; height: 100%; display: block; }
+</style>
+<div class="lecteur"><video id="v" playsinline muted></video></div>
+<script>
+  // Comme le lecteur vu le 30 nov. (site de séries, lecteur intégré) : image et son dans deux tampons, et chaque
+  // morceau de son envoyé avec son en-tête collé devant (ftyp + moov + moof + mdat dans un seul appendBuffer).
+  // ?avance=N : le lecteur charge la suite au fil de la lecture, en gardant N s d'avance (12 par défaut).
+  const p = new URLSearchParams(location.search), avance = +p.get('avance') || 12, N = 26, DUREE = 4;
+  const v = document.getElementById('v');
+  window.__lecteur = { erreurs: [], sonCharge: 0 };
+  const lire = (u) => fetch(u).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b));
+  const nom = (i) => 'seg' + String(i).padStart(3, '0') + '.m4s';
+  const ajouter = (sb, octets) => new Promise((ok, ko) => { sb.addEventListener('updateend', ok, { once: true }); sb.addEventListener('error', ko, { once: true }); sb.appendBuffer(octets); });
+  const ms = new MediaSource();
+  v.src = URL.createObjectURL(ms);
+  ms.addEventListener('sourceopen', async () => {
+    try {
+      const image = ms.addSourceBuffer('video/mp4; codecs="vp09.00.10.08"');
+      const son = ms.addSourceBuffer('audio/mp4; codecs="opus"');
+      const base = '/medias/hls-separe/';
+      // L'image : tout de suite (ce n'est pas elle qu'on regarde)
+      await ajouter(image, await lire(base + 'video/init.mp4'));
+      for (let i = 0; i < N; i++) await ajouter(image, await lire(base + 'video/' + nom(i)));
+      // Le son : en-tête collé devant chaque morceau
+      const entete = await lire(base + 'audio/init.mp4');
+      let i = 0;
+      const suite = async () => {
+        while (i < N && (!son.buffered.length || son.buffered.end(son.buffered.length - 1) - v.currentTime < avance)) {
+          const seg = await lire(base + 'audio/' + nom(i));
+          const tout = new Uint8Array(entete.length + seg.length);
+          tout.set(entete, 0); tout.set(seg, entete.length);
+          await ajouter(son, tout);
+          i++; window.__lecteur.sonCharge = i * DUREE;
+        }
+        if (i >= N) { if (ms.readyState === 'open') ms.endOfStream(); return; }
+        setTimeout(suite, 300);
+      };
+      suite();
+    } catch (e) { window.__lecteur.erreurs.push(String(e)); }
+  });
+</script>
+</html>

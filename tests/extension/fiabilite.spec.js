@@ -66,7 +66,8 @@ test('Diagnostic : copié depuis le panneau, sans texte, ni nom de fichier, ni a
   const copie = await panneau.evaluate(() => navigator.clipboard.readText());
   const d = JSON.parse(copie);
   expect(d).toMatchObject({ site: '127.0.0.1', mode: 'fichier', cles: { groq: true, opensubtitles: false }, fichier: { repliques: 16 } });
-  expect(d.replique).toMatch(/^\d+\.\d+\.\d+$/);
+  // La version de l'extension, celle du manifeste (vu le 30 nov. : le diagnostic de la 0.7.5 disait « 0.7.3 »)
+  expect(d.replique).toBe(await fond.evaluate(() => chrome.runtime.getManifest().version));
   // Un essai réel de Groq (phrase fixe) : il dit quels modèles répondent encore (défaut du 30 nov. : modèles coupés)
   expect(d.groq).toMatchObject({ cle: true, essai: { traduction: { ok: true, modele: 'openai/gpt-oss-120b' }, ponctuation: { ok: true, modele: 'openai/gpt-oss-20b' } } });
   expect(d.traductions).toEqual({ groq: 0, chrome: 0, echecs: 0, dernierGroq: null, dernierChrome: null });

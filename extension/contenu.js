@@ -678,6 +678,9 @@
     return copie;
   }
 
+  // Deux en-têtes qui décrivent le même son (même codec, même réglage) : le décodeur prêt sert encore
+  const memeEntete = (a, b) => a.codec === b.codec && a.frequence === b.frequence && a.canaux === b.canaux && a.piste === b.piste && a.echelle === b.echelle
+    && String(a.description ? Array.from(a.description) : '') === String(b.description ? Array.from(b.description) : '');
   class PreEcoute {
     // options.surSon : le son seulement, sans transcription (recalage d'un fichier) ; options.surEchec : son illisible
     constructor(video, options = {}) {
@@ -765,7 +768,17 @@
         if (!info) { f.etat = 'inconnu'; return; }
         if (info.chiffre) { f.etat = 'protege'; this.echec('protege'); return; }
         if (!info.codec) { f.etat = 'codec'; return; }
+        // En-tête collé devant un morceau de son (vu le 30 nov.) : le même que d'habitude, on garde le décodeur et on
+        // lit le morceau. Avant, chaque envoi refaisait le décodeur et le son était jeté : rien ne sortait, sans erreur.
+        const avecSon = STP.fmp4.contientFragment(u8);
+        if (f.decodeur && f.info && memeEntete(f.info, info)) {
+          if (!avecSon) return;
+          if (f.etat === 'ok') this.fragment(f, m);
+          else { f.attente.push(m); if (f.attente.length > 40) f.attente.shift(); }
+          return;
+        }
         if (f.decodeur) f.decodeur.fermer();
+        if (avecSon) f.attente.unshift(m);
         f.info = info; f.etat = 'preparation';
         const d = f.decodeur = new STP.Decodeur(info, (t, sr, mono) => this.pcm(t, sr, mono), () => { this.journal.erreurs++; });
         const ok = await d.preparer();
