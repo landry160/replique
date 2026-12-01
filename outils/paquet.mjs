@@ -23,8 +23,9 @@ export function manifesteFirefox(m) {
   delete f.minimum_chrome_version;
   // Déclaration de collecte exigée par Mozilla : quand l'IA écoute, le son de la vidéo (contenu du site) part chez Groq.
   // Firefox la montre à l'installation ; sans elle, pas de signature.
-  // Android : la déclaration de collecte n'y existe que depuis 142 (avertissement de Mozilla à la 0.5.1)
-  f.browser_specific_settings = { gecko: { id: ID_FIREFOX, strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } }, gecko_android: { strict_min_version: '142.0' } };
+  // Pas Android : Réplique n'y a jamais été essayée, et la boutique l'y annonçait (1er déc.). Mozilla ne laisse pas
+  // retirer Android d'une version dont le manifeste le déclare : c'est donc ici.
+  f.browser_specific_settings = { gecko: { id: ID_FIREFOX, strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } } };
   return f;
 }
 

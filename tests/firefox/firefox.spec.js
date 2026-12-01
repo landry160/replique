@@ -301,13 +301,25 @@ test('Firefox 162 : film dans une langue pas encore téléchargée : Réplique d
   });
 });
 
-// Demande du 30 nov. : sous-titres dans la petite fenêtre. Firefox 162 fige la page quand une vidéo déjà écoutée par
-// Réplique (ici : le recalage d'un fichier pendant la lecture) entre dans la petite fenêtre (mesuré le 1er déc.) : les
-// écoutes sont coupées juste avant, en pause pendant la petite fenêtre, relancées à sa sortie. (Pas de copie avec
-// sous-titres dans Firefox : il fige la page une fois sur trois quand une vidéo dessinée remplace l'originale, même sans
-// Réplique.)
-test('Firefox : vidéo écoutée par Réplique qui entre dans la petite fenêtre : la page ne se fige pas, l’écoute reprend à la sortie', async () => {
-  await avecFirefox(async (ff) => {
+// Firefox 162 bêta (Developer Edition) PLANTE parfois en ouvrant la petite fenêtre : processus principal, signature
+// nsGlobalWindowOuter::QueryInterface (rapports envoyés à Mozilla le 1er déc.). Mesuré sans affichage, sans Réplique :
+// 7 plantages sur 18 sans aucune écoute, 11 sur 18 avec une écoute ouverte. Ce n'est pas Réplique : seul un plantage de
+// Firefox (processus mort) fait recommencer avec un Firefox neuf, 3 essais au plus ; toute autre erreur échoue aussitôt.
+async function avecFirefoxMalgrePlantage(fn) {
+  for (let essai = 1; ; essai++) {
+    try { return await avecFirefox(fn); } catch (e) {
+      if (!e.plantageFirefox || essai >= 3) throw e;
+      console.log('Firefox a planté (bogue de Firefox 162 bêta, pas de Réplique) : essai ' + (essai + 1) + ' sur 3');
+    }
+  }
+}
+
+// Demande du 30 nov. : sous-titres dans la petite fenêtre. Une écoute ouverte semble rendre ce plantage plus fréquent
+// (ci-dessus) : Réplique (ici : le recalage d'un fichier pendant la lecture) coupe ses écoutes juste avant, n'écoute
+// rien pendant la petite fenêtre, et reprend à sa sortie. (Pas de copie avec sous-titres dans Firefox.)
+test('Firefox : vidéo écoutée par Réplique qui entre dans la petite fenêtre : écoute coupée avant, rien pendant, reprise à la sortie', async () => {
+  test.setTimeout(300_000);   // jusqu'à 3 essais si Firefox plante
+  await avecFirefoxMalgrePlantage(async (ff) => {
     const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
     await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
     expect((await envoyer(ff, '/pages/video.html', { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');

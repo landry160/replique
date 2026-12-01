@@ -34,9 +34,12 @@ export async function lancerFirefox(prefsEnPlus = {}) {
   };
   writeFileSync(join(profil, 'user.js'), Object.entries(prefs).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
   const port = prochainPort++;
+  // Sans rapporteur de plantage : Firefox 162 bêta plante parfois en ouvrant la petite fenêtre (1er déc., signature
+  // nsGlobalWindowOuter::QueryInterface, même sans Réplique) ; chaque plantage ouvrait une fenêtre sur l'écran de la
+  // personne et envoyait un rapport à Mozilla.
   // Depuis Firefox 162, le pilotage à distance n'ouvre plus les pages d'une extension (moz-extension://), sauf avec
   // l'« accès système » des outils de test (variable d'environnement, pour ce Firefox de test seulement)
-  const proc = spawn(FIREFOX, ['--headless', '--no-remote', '--profile', profil, '--remote-debugging-port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
+  const proc = spawn(FIREFOX, ['--headless', '--no-remote', '--profile', profil, '--remote-debugging-port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1', MOZ_CRASHREPORTER_DISABLE: '1' } });
   const adresse = await new Promise((ok, ko) => {
     let lu = '';
     const lire = (d) => { lu += d; const m = /WebDriver BiDi listening on (ws:\/\/\S+)/.exec(lu); if (m) ok(m[1]); };
@@ -54,7 +57,17 @@ export async function lancerFirefox(prefsEnPlus = {}) {
 
 class Firefox {
   constructor(ws, proc, profil) {
-    this.ws = ws; this.proc = proc; this.profil = profil; this.n = 0; this.attente = new Map();
+    this.ws = ws; this.proc = proc; this.profil = profil; this.n = 0; this.attente = new Map(); this.mort = null;
+    // Firefox qui meurt (plantage) : chaque appel en cours échoue tout de suite, marqué « plantageFirefox », au lieu
+    // d'attendre une réponse qui ne viendra jamais (le test finissait en « délai dépassé », sans dire pourquoi)
+    const mourir = (raison) => {
+      if (this.mort) return;
+      this.mort = raison;
+      for (const { ko } of this.attente.values()) ko(this.erreurMort());
+      this.attente.clear();
+    };
+    proc.on('exit', (code) => mourir('processus arrêté (code ' + code + ')'));
+    ws.addEventListener('close', () => mourir('connexion fermée'));
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.id === undefined || !this.attente.has(m.id)) return;
@@ -63,7 +76,9 @@ class Firefox {
       if (m.type === 'error') ko(new Error(m.error + ' : ' + m.message)); else ok(m.result);
     };
   }
+  erreurMort() { const e = new Error('Firefox a planté : ' + this.mort); e.plantageFirefox = true; return e; }
   envoyer(method, params = {}) {
+    if (this.mort) return Promise.reject(this.erreurMort());
     const id = ++this.n;
     this.ws.send(JSON.stringify({ id, method, params }));
     return new Promise((ok, ko) => this.attente.set(id, { ok, ko }));
@@ -91,7 +106,7 @@ class Firefox {
     const fin = Date.now() + delai;
     let dernier;
     for (;;) {
-      try { dernier = await fnCondition(); if (dernier) return dernier; } catch (e) { dernier = e; }
+      try { dernier = await fnCondition(); if (dernier) return dernier; } catch (e) { if (e.plantageFirefox) throw e; dernier = e; }
       if (Date.now() > fin) throw new Error('Délai dépassé (' + message + ') ; dernier résultat : ' + (dernier && dernier.message ? dernier.message : JSON.stringify(dernier)));
       await new Promise((ok) => setTimeout(ok, pas));
     }
