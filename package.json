@@ -14,7 +14,7 @@
     "signer": "node outils/signer.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.56.1",
+    "@playwright/test": "1.65.1",
     "hls.js": "^1.7.4",
     "video.js": "^8.24.2"
   }
