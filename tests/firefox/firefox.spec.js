@@ -300,3 +300,31 @@ test('Firefox 162 : film dans une langue pas encore téléchargée : Réplique d
     expect(msg).toBe('Firefox n’a pas encore téléchargé la langue de ce film (anglais) : télécharge-la depuis le panneau.');
   });
 });
+
+// Demande du 30 nov. : sous-titres dans la petite fenêtre. Firefox 162 fige la page quand une vidéo déjà écoutée par
+// Réplique (ici : le recalage d'un fichier pendant la lecture) entre dans la petite fenêtre (mesuré le 1er déc.) : les
+// écoutes sont coupées juste avant, en pause pendant la petite fenêtre, relancées à sa sortie. (Pas de copie avec
+// sous-titres dans Firefox : il fige la page une fois sur trois quand une vidéo dessinée remplace l'originale, même sans
+// Réplique.)
+test('Firefox : vidéo écoutée par Réplique qui entre dans la petite fenêtre : la page ne se fige pas, l’écoute reprend à la sortie', async () => {
+  await avecFirefox(async (ff) => {
+    const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    expect((await envoyer(ff, '/pages/video.html', { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');
+    await ff.executer(video, () => document.querySelector('video').play().then(() => true));
+    // Témoin : le recalage écoute la vidéo pendant la lecture (c'est ce qui figeait la page)
+    await ff.attendre(async () => { const d = await envoyer(ff, '/pages/video.html', { type: 'debogage' }); return d && d.recalage && d.recalage.source === 'lecture'; }, { delai: 20_000, message: 'recalage à l’écoute' });
+    const r = await ff.envoyer('script.evaluate', { expression: '(async () => { const v = document.querySelector("video"); window.__demande = "en cours"; v.requestPictureInPicture().then(() => { window.__demande = "ok"; }, (e) => { window.__demande = e.name; }); return true; })()', target: { context: video }, awaitPromise: true, userActivation: true });
+    expect(r.type).toBe('success');
+    expect(await ff.attendre(() => ff.executer(video, () => (window.__demande !== 'en cours' ? window.__demande : null)), { delai: 8_000, message: 'page vivante' })).toBe('ok');
+    for (let i = 0; i < 4; i++) {   // la page répond toujours, la vidéo avance
+      await new Promise((ok) => setTimeout(ok, 500));
+      expect(await ff.executer(video, () => !!document.pictureInPictureElement && !document.querySelector('video').paused)).toBe(true);
+    }
+    const pendant = await envoyer(ff, '/pages/video.html', { type: 'debogage' });
+    expect(pendant.recalage && pendant.recalage.source === 'lecture').toBeFalsy();   // rien n'écoute la vidéo pendant ce temps
+    expect(pendant.pip).toBeFalsy();
+    await ff.executer(video, () => document.exitPictureInPicture().then(() => true));
+    await ff.attendre(async () => { const d = await envoyer(ff, '/pages/video.html', { type: 'debogage' }); return d && d.recalage && d.recalage.source === 'lecture'; }, { delai: 15_000, message: 'écoute relancée à la sortie' });
+  });
+});

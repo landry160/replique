@@ -507,6 +507,215 @@
   }
   const lancerBoucle = () => { if (!C.boucle) C.boucle = requestAnimationFrame(boucle); };
 
+  // ---------- La petite fenêtre (image dans l'image) : les sous-titres y vont aussi (demande du 30 nov.) ----------
+  // La petite fenêtre de Chrome ne montre que l'image de la vidéo : rien de ce qu'une extension pose par-dessus. Quand la
+  // vidéo y entre, Réplique en fait une copie image par image, avec les sous-titres dessinés dans une bande sous l'image
+  // (grands, ils ne cachent jamais l'image et grandissent avec la fenêtre), et la met dans la petite fenêtre à sa place :
+  // Chrome permet cet échange sans nouveau clic, puisqu'une vidéo y est déjà. Les images passent par un flux (pas par
+  // l'affichage de la page) : la copie continue quand l'onglet est caché, ce qui est justement le cas de la petite fenêtre.
+  // Lecture et pause de la petite fenêtre restent celles du vrai lecteur.
+  // Firefox (151 et plus) a la petite fenêtre standard, mais pas ces flux d'images ; une copie dessinée sur une toile y
+  // marchait, mais Firefox 162 fige la page environ une fois sur trois quand une vidéo dessinée remplace l'originale dans
+  // la petite fenêtre (mesuré le 1er déc., même sans Réplique) : pas de copie dans Firefox pour l'instant. Le chemin
+  // « toile » reste prêt (dessiner, horloge) pour le jour où Firefox ne fige plus.
+  const fluxImages = () => typeof MediaStreamTrackProcessor === 'function' && typeof MediaStreamTrackGenerator === 'function' && typeof VideoFrame === 'function';
+  const petiteFenetrePossible = () => typeof HTMLVideoElement.prototype.requestPictureInPicture === 'function' && fluxImages();
+  class PetiteFenetre {
+    constructor(video) { this.video = video; this.actif = false; this.images = 0; this.dernier = ''; }
+    async ouvrir() {
+      let piste = null;
+      this.toile = document.createElement('canvas');
+      this.g = this.toile.getContext('2d', { alpha: false });
+      this.flux = fluxImages();
+      if (this.flux) {
+        try { piste = this.video.captureStream().getVideoTracks()[0]; } catch (e) { throw new Error('lecteur d’un autre site'); }
+        if (!piste) throw new Error('pas d’image');
+        this.source = piste;
+      } else {
+        // Firefox : sans écouter la vidéo (voir stp-avant-pip) ; une image d'un autre site ne se laisse pas relire
+        try { this.toile.width = 2; this.toile.height = 2; this.g.drawImage(this.video, 0, 0, 2, 2); this.g.getImageData(0, 0, 1, 1); } catch (e) { throw new Error('lecteur d’un autre site'); }
+      }
+      let lecteur = null, sortieCopie;
+      if (this.flux) {
+        lecteur = this.lecteur = new MediaStreamTrackProcessor({ track: piste }).readable.getReader();
+        const generateur = new MediaStreamTrackGenerator({ kind: 'video' });
+        this.ecrivain = generateur.writable.getWriter();
+        sortieCopie = new MediaStream([generateur]);
+      } else {
+        this.dessiner(true);
+        sortieCopie = this.toile.captureStream(30);
+      }
+      // La copie : une vidéo cachée dans la page, qui reçoit les images composées
+      const copie = this.copie = document.createElement('video');
+      copie.muted = true; copie.playsInline = true; copie.disablePictureInPicture = false;
+      copie.style.cssText = 'position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+      copie.srcObject = sortieCopie;
+      document.documentElement.appendChild(copie);
+      this.actif = true;
+      // Première image tout de suite (la vidéo peut être en pause : sa piste n'en donne une qu'au prochain changement)
+      if (lecteur) { this.boucle(lecteur); await this.premiere; } else this.horloge();
+      await copie.play().catch(() => {});
+      // Lecture et pause : celles du vrai lecteur, dans les deux sens
+      this.surPauseCopie = () => { if (this.actif && !this.video.paused) this.video.pause(); };
+      this.surLectureCopie = () => { if (this.actif && this.video.paused) this.video.play().catch(() => {}); };
+      this.surPause = () => { if (this.actif && !copie.paused) copie.pause(); };
+      this.surLecture = () => { if (this.actif && copie.paused) copie.play().catch(() => {}); };
+      copie.addEventListener('pause', this.surPauseCopie); copie.addEventListener('play', this.surLectureCopie);
+      this.video.addEventListener('pause', this.surPause); this.video.addEventListener('play', this.surLecture);
+      if (this.video.paused) copie.pause();
+      // Vidéo en pause (ou qui cale) : la piste ne donne plus d'image ; un saut ou un sous-titre qui change doit quand
+      // même se voir dans la petite fenêtre : on recompose sur l'image affichée
+      if (this.flux) this.minuterie = setInterval(() => { if (this.actif && performance.now() - this.derniereImage > 300) { try { this.composer(new VideoFrame(this.video, { timestamp: Math.round(performance.now() * 1000) }), true); } catch (e) { /* pas d'image */ } } }, 250);
+      copie.addEventListener('leavepictureinpicture', () => this.fermer(), { once: true });
+      await copie.requestPictureInPicture();
+    }
+    async boucle(lecteur) {
+      let pret;
+      this.premiere = new Promise((ok) => { pret = ok; });
+      // Une image composée tout de suite, sur la dernière image affichée par la vidéo
+      try { this.composer(new VideoFrame(this.video, { timestamp: 0 }), true); } catch (e) { /* pas encore d'image */ }
+      pret();
+      for (;;) {
+        let r;
+        try { r = await lecteur.read(); } catch (e) { break; }
+        if (r.done || !this.actif) { if (r.value) r.value.close(); break; }
+        await this.composer(r.value);
+      }
+      if (this.actif) this.fermer();
+    }
+    // Sans flux d'images (Firefox) : la toile est redessinée au rythme d'un ScriptProcessor (tous les ~21 ms), qui
+    // continue quand l'onglet est caché, au contraire des minuteries et de l'affichage de la page
+    horloge() {
+      try {
+        const ctx = this.ctx = new AudioContext();
+        const n = this.noeud = ctx.createScriptProcessor(1024, 1, 1);
+        n.onaudioprocess = () => this.dessiner();
+        n.connect(new GainNode(ctx, { gain: 0 })).connect(ctx.destination);
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      } catch (e) { this.minuterie = setInterval(() => this.dessiner(), 33); }
+    }
+    dessiner(force) {
+      if (!force && !this.actif) return;
+      const v = this.video, t = v.currentTime, maintenant = performance.now();
+      if (!force && t === this.tDessine && maintenant - (this.derniereImage || 0) < 250) return;   // rien de neuf
+      if (!v.videoWidth || v.readyState < 2) return;
+      this.tDessine = t; this.derniereImage = maintenant;
+      const l = Math.min(1280, v.videoWidth) & ~1, h = Math.round((v.videoHeight * l) / v.videoWidth) & ~1, bande = Math.round(h * 0.26) & ~1;
+      if (this.toile.width !== l || this.toile.height !== h + bande) { this.toile.width = l; this.toile.height = h + bande; }
+      try { this.g.drawImage(v, 0, 0, l, h); this.bande(this.g, l, h, bande); this.images++; } catch (e) { /* image pas prête */ }
+    }
+    // Une image : la vidéo en haut, la bande des sous-titres en bas
+    async composer(image, sansAttendre) {
+      this.derniereImage = performance.now();
+      try {
+        const lv = image.displayWidth, hv = image.displayHeight;
+        const l = Math.min(1280, lv) & ~1, h = Math.round((hv * l) / lv) & ~1, bande = Math.round(h * 0.26) & ~1;
+        if (this.toile.width !== l || this.toile.height !== h + bande) { this.toile.width = l; this.toile.height = h + bande; }
+        const g = this.g;
+        g.drawImage(image, 0, 0, l, h);
+        const ts = image.timestamp;
+        image.close();
+        this.bande(g, l, h, bande);
+        const sortie = new VideoFrame(this.toile, { timestamp: ts });
+        this.images++;
+        const ecrit = this.ecrivain.write(sortie).catch(() => sortie.close());
+        if (!sansAttendre) await ecrit;
+      } catch (e) { try { image.close(); } catch (x) { /* déjà fermée */ } }
+    }
+    bande(g, l, h, bande) {
+      g.fillStyle = '#120D0A';
+      g.fillRect(0, h, l, bande);
+      // Un filet cuivré entre l'image et la bande : l'identité de Réplique
+      const filet = g.createLinearGradient(0, 0, l, 0);
+      filet.addColorStop(0, 'rgba(224,144,79,0)'); filet.addColorStop(0.5, 'rgba(224,144,79,.85)'); filet.addColorStop(1, 'rgba(224,144,79,0)');
+      g.fillStyle = filet;
+      g.fillRect(0, h, l, Math.max(1, Math.round(bande * 0.02)));
+      const { texte, cue, autre = null } = texteA(this.video.currentTime);
+      const langue = reglages.langueSous;
+      let lignes = [], couleur = '#F4EEE9';
+      if (cue && cue.musique) { lignes = ['♪ ' + (langue === 'en' ? 'Music' : 'Musique') + ' ♪']; couleur = '#E9A35F'; }
+      else if (texte) lignes = STP.couperLignes(texte);
+      this.dernier = lignes.join(' / ');
+      const deux = autre && lignes.length && !(cue && cue.musique);
+      if (!lignes.length) return;
+      // Deux lignes (trois avec l'autre langue) qui tiennent dans la bande, aussi grandes que possible
+      const n = lignes.length + (deux ? 1 : 0);
+      let taille = Math.min(bande * 0.34, (bande * 0.84) / (n * 1.18)) * (+reglages.taille || 1);
+      taille = Math.min(taille, (bande * 0.84) / (n * 1.18));
+      const police = (t) => '600 ' + t.toFixed(1) + 'px "STP Inter","Segoe UI",system-ui,sans-serif';
+      g.font = police(taille);
+      const plusLarge = Math.max(...lignes.map((x) => g.measureText(x).width));
+      if (plusLarge > l * 0.94) { taille *= (l * 0.94) / plusLarge; g.font = police(taille); }
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      const pas = taille * 1.18, haut = h + (bande - pas * n) / 2 + pas / 2;
+      let y = haut;
+      if (deux) {
+        g.font = police(taille * 0.78); g.fillStyle = 'rgba(240,188,142,.9)';
+        g.fillText(autre, l / 2, y, l * 0.94); y += pas; g.font = police(taille);
+      }
+      g.fillStyle = couleur;
+      for (const x of lignes) { g.fillText(x, l / 2, y, l * 0.94); y += pas; }
+    }
+    fermer() {
+      if (!this.actif) return;
+      this.actif = false;
+      clearInterval(this.minuterie);
+      this.video.removeEventListener('pause', this.surPause); this.video.removeEventListener('play', this.surLecture);
+      try { if (this.lecteur) this.lecteur.cancel(); } catch (e) { /* rien */ }
+      try { if (this.noeud) { this.noeud.onaudioprocess = null; this.noeud.disconnect(); } if (this.ctx) this.ctx.close(); } catch (e) { /* rien */ }
+      try { if (this.ecrivain) this.ecrivain.close().catch(() => {}); } catch (e) { /* rien */ }
+      try { if (this.source) this.source.stop(); } catch (e) { /* rien */ }
+      try { if (document.pictureInPictureElement === this.copie) document.exitPictureInPicture().catch(() => {}); } catch (e) { /* rien */ }
+      this.copie.remove();
+      if (C.pip === this) C.pip = null;
+    }
+    debogage() { return { actif: this.actif, flux: this.flux, images: this.images, texte: this.dernier, largeur: this.toile.width, hauteur: this.toile.height }; }
+  }
+  // La vidéo suivie entre dans la petite fenêtre : la copie avec les sous-titres prend sa place
+  document.addEventListener('enterpictureinpicture', (e) => {
+    const v = e.target;
+    if (!C.video || v !== C.video || C.mode === 'arret' || !petiteFenetrePossible()) return;
+    if (C.pip && C.pip.actif) return;
+    const pip = C.pip = new PetiteFenetre(v);
+    // Un court instant d'abord : la demande du lecteur se termine (Firefox la laisserait sinon en attente pour toujours,
+    // et le lecteur avec elle)
+    setTimeout(() => {
+      if (C.pip !== pip || document.pictureInPictureElement !== v) { if (C.pip === pip) C.pip = null; return; }
+      pip.ouvrir().catch((err) => {
+        pip.fermer();
+        etat('info', 'Petite fenêtre : sous-titres impossibles avec ce lecteur (' + ((err && err.message) || err) + ').');
+      });
+    }, 150);
+  }, true);
+
+  // Firefox fige la page quand une vidéo écoutée (captureStream : relais par Whisper, écoute gratuite, recalage pendant
+  // la lecture) est dans la petite fenêtre (mesuré le 1er déc., Firefox 162 : sans écoute, 6 fois sur 6 sans souci ;
+  // écoute ouverte, gelé 3 fois sur 4 ; écoute coupée une seconde avant, 4 sur 4 sans souci). Le script de la page
+  // prévient juste avant (crochet-page.js) : les écoutes sont coupées, la demande part 0,6 s plus tard, et aucune
+  // écoute ne reprend tant que la vidéo est dans la petite fenêtre (Firefox n'y montre pas les sous-titres de toute
+  // façon) ; elles reprennent à sa sortie.
+  let capturesSuspendues = false, capturesBloquees = false;
+  const reprendreCaptures = () => {
+    capturesBloquees = false;
+    if (!capturesSuspendues) return;
+    capturesSuspendues = false;
+    if (C.mode !== 'arret' && !C.eteint) demarrer();
+  };
+  document.addEventListener('stp-avant-pip', (e) => {
+    if (!firefox || !C.video || e.target !== C.video) return;
+    capturesBloquees = true;
+    if (C.mode === 'arret' || (!C.secours && !C.live && !C.recalage)) return;
+    capturesSuspendues = true;
+    arreterSecours(); arreterLive(); arreterRecalage();
+    e.preventDefault();   // le script de la page attend un instant que Firefox ait vraiment lâché l'écoute
+  }, true);
+  document.addEventListener('stp-apres-pip', (e) => {
+    if (!firefox || e.target !== C.video) return;
+    const v = e.target;
+    if (document.pictureInPictureElement === v) v.addEventListener('leavepictureinpicture', () => setTimeout(reprendreCaptures, 300), { once: true });
+    else setTimeout(reprendreCaptures, 300);   // demande refusée : rien n'a changé
+  }, true);
+
   // ---------- État visible (panneau et puce sur la vidéo) ----------
   function etat(ton, message, puce = true) {
     C.ton = ton; C.message = message;
@@ -621,6 +830,7 @@
       if (!SR) throw new Error('La reconnaissance gratuite n’existe pas dans ce navigateur. Essaie le mode précis.');
       if (typeof this.video.captureStream !== 'function') throw new Error('Ce navigateur ne permet pas d’écouter le son d’une vidéo.');
       let flux;
+      if (capturesBloquees) throw new Error('écoute en pause pendant la petite fenêtre');
       try { flux = this.video.captureStream(); } catch (e) { throw new Error('Ce site empêche d’écouter le son de la vidéo.'); }
       this.flux = flux;
       let piste = flux.getAudioTracks()[0];
@@ -787,6 +997,7 @@
     async demarrer() {
       if (typeof this.video.captureStream !== 'function') throw new Error('Ce navigateur ne permet pas d’écouter le son d’une vidéo.');
       let flux;
+      if (capturesBloquees) throw new Error('écoute en pause pendant la petite fenêtre');
       try { flux = this.flux = this.video.captureStream(); } catch (e) { throw new Error('Ce site empêche d’écouter le son de la vidéo.'); }
       const ctx = this.ctx = new AudioContext();
       if (typeof ctx.createScriptProcessor !== 'function') { ctx.close(); throw new Error('Ce navigateur ne permet pas d’écouter le son d’une vidéo.'); }
@@ -1364,7 +1575,7 @@
     }
     // Lecteur sans pré-écoute (vidéo simple) : l'énergie de la bande de la voix, mesurée pendant la lecture
     direct() {
-      if (this.arrete || this.ctx) return;
+      if (this.arrete || this.ctx || capturesBloquees) return;
       let flux, ctx;
       try { flux = this.flux = this.video.captureStream(); ctx = this.ctx = new AudioContext(); } catch (e) { this.impossible(); return; }
       this.source = 'lecture';
@@ -1971,6 +2182,7 @@
             repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null, ...(c.musique ? { musique: true } : {}) })),
             pre: C.pre ? C.pre.debogage() : null, secours: !!C.secours, message: C.message, ton: C.ton,
             direct: C.secours instanceof EcouteDirecte ? C.secours.debogage() : null,
+            pip: C.pip ? C.pip.debogage() : null, visible: document.visibilityState,
             langueFilm: langueDuFilm(), langueEntendue: C.langueEntendue, titreVu: C.titre, reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
             zoneBas: C.affichage ? C.affichage.zone.style.paddingBottom : null, styleBoite: C.affichage ? C.affichage.boite.className : null,
             ponctuation: C.live ? { ...C.live.ponctuation } : null,

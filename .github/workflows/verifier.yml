@@ -1,0 +1,30 @@
+# Vérification automatique à chaque envoi (bouclier du 1er déc. 2026) : ce qui peut tourner sur GitHub.
+# Les tests de navigateur restent sur le poste (npm test, npm run test:firefox, npm run preuves) : leurs vidéos de test
+# sont fabriquées avec la voix de synthèse de Windows (npm run medias) et ne sont pas dans le dépôt.
+name: Vérifier
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Chaque fichier de l'extension et des outils se lit (aucune erreur de syntaxe)
+      - run: for f in extension/*.js extension/lib/*.js outils/*.mjs tests/serveur.mjs; do node --check "$f" || exit 1; done
+      # Le manifeste et la version du panneau disent la même version que package.json
+      - run: |
+          v=$(node -p "require('./package.json').version")
+          test "$(node -p "require('./extension/manifest.json').version")" = "$v"
+          grep -q "Réplique $v ·" extension/panneau.html
+      # Les deux paquets se fabriquent
+      - run: npm run paquet
+      # Aucune faille connue élevée dans les dépendances (l'extension elle-même n'en a aucune)
+      - run: npm audit --audit-level=high

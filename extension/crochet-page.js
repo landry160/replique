@@ -153,3 +153,25 @@
     }
   }, true);
 })();
+
+// Petite fenêtre : l'extension est prévenue juste AVANT qu'une vidéo y entre, et juste après (voir contenu.js,
+// « stp-avant-pip »). Firefox 162 fige la page quand une vidéo déjà écoutée par captureStream entre dans la petite
+// fenêtre (mesuré le 1er déc.) : l'extension coupe ses écoutes avant, et les relance après. Couper juste avant ne suffit
+// pas (gelé 3 fois sur 4) ; coupées une seconde avant, jamais (4 sur 4) : quand l'extension a coupé une écoute, elle le
+// dit (événement annulé) et la demande part 0,6 s plus tard (Firefox laisse 5 s après le clic de la personne).
+(() => {
+  'use strict';
+  const V = window.HTMLVideoElement;
+  if (!V || typeof V.prototype.requestPictureInPicture !== 'function' || V.prototype.__stpPip) return;
+  Object.defineProperty(V.prototype, '__stpPip', { value: true });
+  const demander = V.prototype.requestPictureInPicture;
+  V.prototype.requestPictureInPicture = function () {
+    let attendre = false;
+    try { const ev = new CustomEvent('stp-avant-pip', { cancelable: true }); this.dispatchEvent(ev); attendre = ev.defaultPrevented; } catch (e) { /* rien */ }
+    const el = this, args = arguments, lancer = () => demander.apply(el, args);
+    const p = attendre ? new Promise((ok) => setTimeout(ok, 600)).then(lancer) : lancer();
+    const apres = () => { try { this.dispatchEvent(new CustomEvent('stp-apres-pip')); } catch (e) { /* rien */ } };
+    p.then(apres, apres);
+    return p;
+  };
+})();
