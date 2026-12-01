@@ -287,10 +287,19 @@ async function fauxMozilla(req, res, chemin) {
     json(res, 200, { uuid: u[1], processed: true, valid: !amo.rejet, validation: { messages: amo.rejet ? [{ type: 'error', message: 'Version 0.7.3 already exists.' }] : [] } });
     return;
   }
+  // Fiche publique (canal « listé ») : textes et catégories, puis politique de confidentialité
+  const fiche = new RegExp('^' + base + '/addons/addon/([^/]+)/(eula_policy/)?$').exec(chemin);
+  if (fiche && req.method === 'PATCH') {
+    const corps = JSON.parse((await lireCorps(req)).toString() || '{}');
+    if (fiche[2]) journal.push({ type: 'amo-confidentialite', langues: Object.keys(corps.privacy_policy || {}), longueur: (corps.privacy_policy || {}).fr ? corps.privacy_policy.fr.length : 0 });
+    else journal.push({ type: 'amo-fiche', guid: decodeURIComponent(fiche[1]), categories: corps.categories, resumes: Object.keys(corps.summary || {}), descriptions: Object.keys(corps.description || {}) });
+    json(res, 200, { guid: decodeURIComponent(fiche[1]) });
+    return;
+  }
   const v = new RegExp('^' + base + '/addons/addon/([^/]+)/versions/(?:(\\d+)/)?$').exec(chemin);
   if (v && req.method === 'POST' && !v[2]) {
     const corps = JSON.parse((await lireCorps(req)).toString() || '{}');
-    journal.push({ type: 'amo-version', guid: decodeURIComponent(v[1]), envoi: corps.upload });
+    journal.push({ type: 'amo-version', guid: decodeURIComponent(v[1]), envoi: corps.upload, ...(corps.license ? { licence: corps.license, compatibilite: corps.compatibility, notes: !!corps.approval_notes } : {}) });
     json(res, 201, { id: 77, version: '0.0.0', file: { status: 'unreviewed', url: null } });
     return;
   }
@@ -323,12 +332,12 @@ export function demarrer(port = PORT) {
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
       if (chemin === '/__amo' && req.method === 'POST') { amo = { rejet: false, refus: false, envois: {}, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/amo/')) { await fauxMozilla(req, res, chemin); return; }
-      // Faux GitHub (dépôt privé) : « dernière version » ne s'ouvre qu'avec la session (cookie) ; elle renvoie alors
-      // vers la page de la version. Sans session : introuvable, comme le vrai.
+      // Faux GitHub (dépôt public) : « dernière version » renvoie vers la page de la version ; le journal note si une
+      // session (cookie) est arrivée : Réplique ne doit jamais en envoyer. ?absent=1 : page introuvable.
       if (chemin === '/depot/releases/latest') {
         const session = /(?:^|;\s*)session_depot=ok(?:;|$)/.test(req.headers.cookie || '');
         journal.push({ type: 'versions', quand: Date.now(), session });
-        if (!session) { res.writeHead(404, { 'Content-Type': 'text/html' }).end('<h1>Not Found</h1>'); return; }
+        if (url.searchParams.get('absent')) { res.writeHead(404, { 'Content-Type': 'text/html' }).end('<h1>Not Found</h1>'); return; }
         res.writeHead(302, { Location: '/depot/releases/tag/v' + (url.searchParams.get('v') || '9.9.9') }).end();
         return;
       }

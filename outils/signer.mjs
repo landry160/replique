@@ -3,6 +3,8 @@
 //
 //   npm run signer              → fabrique les paquets, fait signer le .xpi, le vérifie, le range dans dist/
 //   npm run signer -- --publier → et l'ajoute à la version GitHub v<version> (créée avant par la publication)
+//   npm run signer -- --liste   → canal « listé » : la fiche publique (outils/fiche-firefox.json, CONFIDENTIALITE.md)
+//                                  est envoyée d'abord, puis la version (licence MIT), revue par Mozilla (go du 1er déc.)
 //
 // Clés d'API de Landry (addons.mozilla.org/developers/addon/api/key/), JAMAIS dans le dépôt ni affichées :
 //   fichier %USERPROFILE%\.replique\amo.json  →  { "cle": "user:12345:67", "secret": "…" }
@@ -69,7 +71,16 @@ export function verifierSignature(nonSigne, signe) {
 }
 
 // Envoi, validation, version, signature, téléchargement. Rend les octets du .xpi signé.
-export async function signer({ xpi, cles, guid = ID_FIREFOX, api = process.env.AMO_API || API_DEFAUT, attente = 4000, delaiMax = 20 * 60_000, journal = console.log }) {
+// Texte de la politique de confidentialité pour la fiche : le Markdown du dépôt, en texte simple (Mozilla n'affiche pas
+// le Markdown) : liens « texte (adresse) », tableau en liste, sans titres ni gras.
+export function texteSimple(md) {
+  return md.split(/\r?\n/).filter((l) => !/^\|[-| ]+\|$/.test(l.trim()))
+    .map((l) => (/^\|.*\|$/.test(l.trim()) ? '- ' + l.trim().slice(1, -1).split('|').map((x) => x.trim()).join(' · ') : l))
+    .join('\n').replace(/\[([^\]]+)\]\((#[^)]*)\)/g, '$1').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(/^#+\s*/gm, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*]+)\*/g, '$1').replace(/^---$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export async function signer({ xpi, cles, guid = ID_FIREFOX, api = process.env.AMO_API || API_DEFAUT, attente = 4000, delaiMax = 20 * 60_000, journal = console.log, fiche = null, confidentialite = null }) {
   const auth = () => ({ Authorization: 'JWT ' + jeton(cles.cle, cles.secret) });   // un jeton neuf à chaque appel
   const limite = Date.now() + delaiMax;
   const lire = async (r, quoi) => {
@@ -78,10 +89,22 @@ export async function signer({ xpi, cles, guid = ID_FIREFOX, api = process.env.A
     throw new Error(quoi + ' : Mozilla a répondu ' + r.status + (r.status === 401 || r.status === 403 ? ' (clés refusées ? vérifie le fichier de clés)' : '') + (detail ? ' — ' + detail : ''));
   };
 
-  journal('Envoi du paquet à Mozilla (non listé)…');
+  const canal = fiche ? 'listed' : 'unlisted';
+  const adresseAddon = api + '/addons/addon/' + encodeURIComponent(guid) + '/';
+  if (fiche) {
+    // Une version listée exige d'abord un nom, un résumé et des catégories sur l'extension elle-même
+    journal('Fiche publique : textes, catégories, page d’accueil…');
+    const corps = { categories: fiche.categories, summary: fiche.summary, description: fiche.description, homepage: fiche.homepage };
+    await lire(await fetch(adresseAddon, { method: 'PATCH', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }), 'Fiche');
+    if (confidentialite) {
+      journal('Fiche publique : politique de confidentialité…');
+      await lire(await fetch(adresseAddon + 'eula_policy/', { method: 'PATCH', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify({ privacy_policy: { fr: confidentialite, 'en-US': confidentialite } }) }), 'Confidentialité');
+    }
+  }
+  journal('Envoi du paquet à Mozilla (' + (fiche ? 'listé' : 'non listé') + ')…');
   const fd = new FormData();
   fd.append('upload', new Blob([readFileSync(xpi)], { type: 'application/x-xpinstall' }), basename(xpi));
-  fd.append('channel', 'unlisted');
+  fd.append('channel', canal);
   let u = await lire(await fetch(api + '/addons/upload/', { method: 'POST', headers: auth(), body: fd }), 'Envoi');
 
   journal('Validation par Mozilla…');
@@ -97,10 +120,15 @@ export async function signer({ xpi, cles, guid = ID_FIREFOX, api = process.env.A
 
   journal('Création de la version et signature…');
   const base = api + '/addons/addon/' + encodeURIComponent(guid) + '/versions/';
-  let v = await lire(await fetch(base, { method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify({ upload: u.uuid }) }), 'Version');
+  // Listée : licence, notes pour la personne qui relit, et Firefox pour ordinateur seulement (jamais essayée sur Android)
+  const version = fiche ? { upload: u.uuid, license: fiche.licence, approval_notes: fiche.approval_notes, compatibility: ['firefox'] } : { upload: u.uuid };
+  let v = await lire(await fetch(base, { method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify(version) }), 'Version');
   while (!(v.file && v.file.status === 'public' && v.file.url)) {
     if (v.file && v.file.status === 'disabled') throw new Error('Mozilla a refusé cette version (statut « disabled »)');
-    if (Date.now() > limite) throw new Error('Mozilla n’a pas signé la version à temps (statut : ' + (v.file && v.file.status) + ')');
+    if (Date.now() > limite) {
+      if (fiche) { const e = new Error('Version envoyée sur la fiche publique ; Mozilla la relit encore (statut : ' + (v.file && v.file.status) + '). Elle paraîtra une fois acceptée.'); e.enRevue = true; throw e; }
+      throw new Error('Mozilla n’a pas signé la version à temps (statut : ' + (v.file && v.file.status) + ')');
+    }
     await pause(attente);
     v = await lire(await fetch(base + v.id + '/', { headers: auth() }), 'Suivi de la version');
   }
@@ -113,7 +141,7 @@ export async function signer({ xpi, cles, guid = ID_FIREFOX, api = process.env.A
 
 // Le programme : fabriquer, signer, vérifier, ranger (et publier sur demande)
 async function principal() {
-  const publier = process.argv.includes('--publier');
+  const publier = process.argv.includes('--publier'), liste = process.argv.includes('--liste');
   const cles = lireCles();
   if (!cles) {
     console.error('Clés d’API de Mozilla introuvables.\nCrée-les sur https://addons.mozilla.org/developers/addon/api/key/ puis range-les dans\n  ' + join(homedir(), '.replique', 'amo.json') + '  →  { "cle": "user:…", "secret": "…" }');
@@ -121,7 +149,11 @@ async function principal() {
   }
   const p = fabriquerPaquet();
   const v = p.version, xpi = p.firefox.chemin;
-  const signe = await signer({ xpi, cles });
+  const fiche = liste ? JSON.parse(readFileSync(join(RACINE, 'outils', 'fiche-firefox.json'), 'utf8')) : null;
+  const confidentialite = liste ? texteSimple(readFileSync(join(RACINE, 'CONFIDENTIALITE.md'), 'utf8')) : null;
+  let signe;
+  try { signe = await signer({ xpi, cles, fiche, confidentialite }); }
+  catch (e) { if (e.enRevue) { console.log(e.message); process.exit(0); } throw e; }
   const ecarts = verifierSignature(readFileSync(xpi), signe);
   if (ecarts.length) { console.error('Le fichier rendu par Mozilla ne correspond pas à notre paquet :\n- ' + ecarts.join('\n- ')); process.exit(3); }
   const nonSigne = xpi.replace(/\.xpi$/, '-non-signe.xpi');

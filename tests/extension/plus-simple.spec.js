@@ -58,22 +58,25 @@ test('Mise à jour avec une clé Groq déjà là : le mode précis s’allume un
   expect((await lire()).sites['exemple.org'].moteur).toBe('gratuit');
 });
 
-test('Nouvelle version : sans session GitHub, rien ; avec, une ligne qui mène à la version ; plus ancienne, rien ; une fois par jour', async ({ page, fond, context }) => {
+// Dépôt public depuis le 1er déc. : la page des versions se lit SANS la session GitHub de la personne.
+test('Nouvelle version : page introuvable, rien ; sinon une ligne qui mène à la version, sans jamais envoyer la session GitHub ; plus ancienne, rien ; une fois par jour', async ({ page, fond, context }) => {
   await journalApi(true);
-  // 1. Pas connecté à GitHub (dépôt privé : page introuvable) : rien ne s'affiche
+  // La personne est connectée à GitHub dans ce navigateur (cookie « Lax » comme celui de GitHub)
+  await context.addCookies([{ name: 'session_depot', value: 'ok', url: SERVEUR, sameSite: 'Lax' }]);
+  // 1. Page introuvable (hors ligne, dépôt déplacé) : rien ne s'affiche
+  await fond.evaluate((a) => chrome.storage.local.set({ adresseVersions: a }), SERVEUR + '/depot/releases/latest?absent=1');
   let { panneau } = await ouvrirPanneau(page, fond, context);
   await expect.poll(async () => (await journalApi()).filter((j) => j.type === 'versions').length).toBe(1);   // témoin : la page a bien été lue
   await panneau.waitForTimeout(300);
   await expect(panneau.locator('#nouvelle-version')).toBeHidden();
-  // 2. Connecté (cookie de session, « Lax » comme celui de GitHub) : la ligne paraît et mène à la page de la version
-  await context.addCookies([{ name: 'session_depot', value: 'ok', url: SERVEUR, sameSite: 'Lax' }]);
-  await fond.evaluate(() => chrome.storage.local.remove('versionVue'));   // le lendemain
+  // 2. La page répond : la ligne paraît et mène à la page de la version
+  await fond.evaluate((a) => chrome.storage.local.set({ adresseVersions: a }).then(() => chrome.storage.local.remove('versionVue')), SERVEUR + '/depot/releases/latest');   // le lendemain
   await panneau.reload();
   await expect(panneau.locator('#nouvelle-version')).toBeVisible();
   await expect(panneau.locator('#texte-version')).toHaveText('Réplique 9.9.9 est disponible');
   const [onglet] = await Promise.all([context.waitForEvent('page'), panneau.click('#nouvelle-version')]);
   await expect.poll(() => onglet.url()).toBe(SERVEUR + '/depot/releases/tag/v9.9.9');
-  expect((await journalApi()).filter((j) => j.type === 'versions').map((j) => j.session)).toEqual([false, true]);
+  expect((await journalApi()).filter((j) => j.type === 'versions').map((j) => j.session)).toEqual([false, false]);   // jamais la session
   // 3. Une fois par jour : rouvrir le panneau ne redemande rien
   await panneau.reload();
   await expect(panneau.locator('#nouvelle-version')).toBeVisible();
@@ -105,7 +108,8 @@ test('Fichiers déjà remplacés par une version plus récente : le panneau prop
   await expect(panneau.locator('#nouvelle-version .aller')).toHaveText('Relancer');
   await panneau.click('#nouvelle-version');
   expect(await panneau.evaluate(() => window.__relances)).toBe(1);
-  // Témoin : sans fichiers plus récents, rien (pas de session GitHub dans ce test)
+  // Témoin : sans fichiers plus récents (et la version en ligne pas plus récente), rien
+  await fond.evaluate((a) => chrome.storage.local.set({ adresseVersions: a }).then(() => chrome.storage.local.remove('versionVue')), SERVEUR + '/depot/releases/latest?v=0.0.1');
   const autre = await context.newPage();
   await autre.goto(`chrome-extension://${id}/panneau.html`);
   await autre.waitForTimeout(800);

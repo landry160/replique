@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fabriquerPaquet, zip } from '../../outils/paquet.mjs';
-import { signer, verifierSignature, jeton, lireZip } from '../../outils/signer.mjs';
+import { signer, verifierSignature, jeton, lireZip, texteSimple } from '../../outils/signer.mjs';
 import { SERVEUR, journalApi } from './fixture.js';
 
 const API = SERVEUR + '/amo/api/v5';
@@ -26,6 +26,28 @@ test('Signature Mozilla : envoyé non listé, validé, signé, téléchargé, et
   expect(j.map((x) => x.type)).toEqual(['amo-envoi', 'amo-validation', 'amo-version', 'amo-telechargement']);
   expect(j[0]).toEqual({ type: 'amo-envoi', quand: j[0].quand, canal: 'unlisted', taille: readFileSync(xpi).length });
   expect(j[2]).toEqual({ type: 'amo-version', quand: j[2].quand, guid: 'replique@landrytchouela.com', envoi: 'envoi-1' });
+});
+
+// Go du 1er déc. : une fiche publique sur la boutique de Firefox. La fiche (textes, catégories, confidentialité) part
+// AVANT la version : Mozilla refuse une version listée sans nom, résumé ni catégories.
+test('Fiche publique Firefox : textes et catégories, puis confidentialité, puis la version listée (licence MIT, Firefox seulement)', async () => {
+  await journalApi(true); await regler({});
+  const fiche = JSON.parse(readFileSync(new URL('../../outils/fiche-firefox.json', import.meta.url), 'utf8'));
+  const confidentialite = texteSimple(readFileSync(new URL('../../CONFIDENTIALITE.md', import.meta.url), 'utf8'));
+  expect(confidentialite).not.toMatch(/\*\*|\]\(|^#/m);   // du texte simple : ni gras, ni liens Markdown, ni titres
+  expect(confidentialite).toContain('Groq (https://groq.com/privacy-policy/)');
+  const signe = await signer({ xpi: xpiNeuf(), cles: CLES, api: API, attente: 30, journal: () => {}, fiche, confidentialite });
+  expect(Object.keys(lireZip(signe))).toContain('META-INF/mozilla.rsa');
+  const j = await appels();
+  expect(j.map((x) => x.type)).toEqual(['amo-fiche', 'amo-confidentialite', 'amo-envoi', 'amo-validation', 'amo-version', 'amo-telechargement']);
+  expect(j[0]).toMatchObject({ guid: 'replique@landrytchouela.com', categories: { firefox: ['photos-music-videos', 'language-support'] }, resumes: ['fr', 'en-US'], descriptions: ['fr', 'en-US'] });
+  expect(j[1]).toMatchObject({ langues: ['fr', 'en-US'] });
+  expect(j[1].longueur).toBeGreaterThan(1500);
+  expect(j[2].canal).toBe('listed');
+  expect(j[4]).toMatchObject({ licence: 'MIT', compatibilite: ['firefox'], notes: true });
+  // Les textes de la fiche tiennent dans les limites de Mozilla (résumé : 250 caractères) et ne nomment aucun site de films
+  for (const t of Object.values(fiche.summary)) expect(t.length).toBeLessThanOrEqual(250);
+  expect(JSON.stringify([fiche.summary, fiche.description])).not.toMatch(/stream(?!ing platform)|pirat|french-stream/i);
 });
 
 test('Signature Mozilla : paquet refusé à la validation (version déjà envoyée) : le message de Mozilla est dit, rien d’autre n’est fait', async () => {

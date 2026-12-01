@@ -1,6 +1,6 @@
 # Vision — Réplique
 
-> Référence que Claude consulte avant tout changement (skill doctrine-ii).
+> Référence à relire avant tout changement.
 > Change rarement : quand un changement contraire à la vision est confirmé, on met ce fichier à jour.
 
 ## Prompt fondateur
@@ -17,7 +17,7 @@ Retours du premier essai sur YouTube, le même jour (dictée, résumée) : la pr
 
 Deuxième essai, le même jour : « ce n’est pas parti tout seul, pourquoi » (corrigé en 0.2.1 : des réglages de la 0.1 bloquaient le départ automatique), puis « oui c’est bon ».
 
-Troisième retour, le même jour (dictée, résumée) : chaque ligne était une plaque à part, alors que chez Netflix, Disney ou YouTube les lignes sont « suffisamment collées » ; plutôt que copier, **créer un style nouveau, plus moderne, plus beau, professionnel, pour se démarquer** ; **« ajoute mon style… moi c’est vraiment cuivre, c’est ça qui va me démarquer »** (l’identité cuivre de Verbe, pas le bleu d’Intelligence Industrielle) ; ne pas oublier **la vraie ponctuation** ; viser le haut de gamme : moderne, fluide, précis, facile ; les prochaines phases (application web, iOS, Android) viendront, mais **« avant, on commence vraiment par les fonctionnalités »**.
+Troisième retour, le même jour (dictée, résumée) : chaque ligne était une plaque à part, alors que chez Netflix, Disney ou YouTube les lignes sont « suffisamment collées » ; plutôt que copier, **créer un style nouveau, plus moderne, plus beau, professionnel, pour se démarquer** ; **« ajoute mon style… moi c’est vraiment cuivre, c’est ça qui va me démarquer »** (l’identité cuivre de Verbe) ; ne pas oublier **la vraie ponctuation** ; viser le haut de gamme : moderne, fluide, précis, facile ; les prochaines phases (application web, iOS, Android) viendront, mais **« avant, on commence vraiment par les fonctionnalités »**.
 
 Quatrième retour, le même jour (dictée, résumée) : on commence par les fonctionnalités. **Pas de Chrome Web Store** : « c’est plus une application locale que je veux utiliser », un paquet **facile à télécharger, que je mets dans mon dépôt**, « une espèce de plug and play » ; si quelqu’un le veut, il le lui envoie. Une **application Windows** serait bien aussi, plus tard ; **pas d’Android, pas d’iOS, pas d’application web**. Puis, sur une capture du panneau : l’interrupteur était « décalé », et **« trouve un meilleur nom… un vrai nom de produit, pas un nom bizarre »** : le produit s’appelle désormais **Réplique** (au lieu de « Sous-titres partout ») — la réplique, c’est ce que dit l’acteur et ce que le sous-titre affiche, et le nom fait famille avec Verbe.
 
@@ -28,6 +28,8 @@ Sixième retour, le 25 nov. : signer le paquet Firefox chez Mozilla (« non list
 Septième retour, le 30 nov., après un vrai essai sur un site de séries (épisodes en VF dans un lecteur intégré) et plusieurs versions corrigées dans la journée : « ça marche bien, j’aime beaucoup » ; une plaque **« Musique »** quand il n’y a que de la musique, et plus jamais de phrase inventée sur la musique. Puis, parmi les idées proposées : **« un secours aussi bon que le mode précis »** (quand rien ne peut être préparé d’avance, le relais passe par Whisper : quelques secondes de retard, mais des phrases justes et ponctuées, sur n’importe quel site) et **« plus simple »** : le mode précis tout seul dès que la clé Groq est enregistrée, et le panneau qui dit qu’une nouvelle version existe (« la mise à jour Chrome qui n’avait pas pris aujourd’hui montre que c’est utile »).
 
 Huitième retour, le 1er déc. : « ça marche très bien, je suis vraiment content » ; dans la petite fenêtre (Picture-in-Picture), les sous-titres aussi, gros, sans cacher l’image ; et **« les paroles doivent toujours primer sur la musique »** : sur une musique de fond, des répliques étaient prises pour de la musique et « Musique » s’affichait à leur place.
+
+Neuvième retour, le 1er déc. : « comment cette extension se compare à YouTube, Netflix et aux autres, et que faire pour me démarquer et inciter les gens à me faire confiance ? » Après la comparaison : **go pour le code public** (licence MIT, politique de confidentialité en mots simples) **et pour une fiche publique sur la boutique de Firefox** (addons.mozilla.org, mises à jour automatiques). La boutique de Chrome reste à décider.
 
 Étude de faisabilité du 24 novembre 2026 : [docs/etude-faisabilite.html](docs/etude-faisabilite.html) (copie locale ; la page publiée ce jour-là n'est plus en ligne).
 
@@ -66,7 +68,7 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - **Ponctué pour vrai** : en pré-écoute par Whisper ; en écoute directe, tout de suite une majuscule et le « ? » des questions, puis la vraie ponctuation de GPT-OSS (Groq) quand une clé est là, sans changer un mot.
 - **Un fichier se recale tout seul sur la voix** (décalage, et vitesse d’un fichier fait pour une autre cadence d’images), sans IA ni Internet ; il ne bouge que s’il est sûr de lui, et la personne qui recale à la main garde la main.
 - **Tout au clavier aussi** : allumer ou éteindre, revoir la dernière réplique, recaler, sans ouvrir le panneau.
-- **S’installe sans boutique, dans Chrome, Edge et Firefox** : un seul code, deux paquets (un ZIP pour Chrome et Edge, un .xpi pour Firefox), chacun avec son mode d’emploi en français ; on les met dans son dépôt, on les envoie à qui le veut. Dans Firefox, l’écoute gratuite passe par sa reconnaissance vocale sur l’ordinateur, une fois le français et l’anglais téléchargés d’un clic depuis le panneau ; sinon par la clé Groq. Jamais « l’IA écoute » sans rien écrire.
+- **S’installe facilement, dans Chrome, Edge et Firefox** : un seul code, deux paquets (un ZIP pour Chrome et Edge, un .xpi pour Firefox), chacun avec son mode d’emploi en français, sur la page des versions du dépôt ; dans Firefox, aussi depuis sa boutique (fiche publique, mises à jour automatiques, 1er déc.). Le code est public : chacun peut vérifier ce que Réplique fait du son. Dans Firefox, l’écoute gratuite passe par sa reconnaissance vocale sur l’ordinateur, une fois le français et l’anglais téléchargés d’un clic depuis le panneau ; sinon par la clé Groq. Jamais « l’IA écoute » sans rien écrire.
 - **Rien ne sort de l’ordinateur sans raison, rien n’est gardé ailleurs** : aucune vidéo téléchargée ni enregistrée. Les sous-titres de chaque film (fichier et décalage) restent dans le navigateur, sur l’ordinateur seulement, pour repartir tels quels au retour sur le film ; 40 films au plus, et « Oublier ce film » dans le panneau (accord du 25 nov.).
 
 ## Ce qui est hors de portée
@@ -76,13 +78,14 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - Le doublage (voix traduite).
 - Publier ou partager des sous-titres générés.
 - Devenir un outil d’apprentissage chargé (cartes, vocabulaire, exercices).
-- La boutique Chrome Web Store, les applications Android et iOS, une application web (décision du 24 nov.).
+- Les applications Android et iOS, une application web (décision du 24 nov.). La boutique Chrome Web Store : pas encore décidée (la boutique de Firefox est acceptée depuis le 1er déc.).
 
 ## Versions de référence
 
 - v0.1 à v0.4 (24 nov.) : versions de travail, jamais commitées (le premier commit est la 0.5.0).
 - v0.3 (24 nov.) : style Signature cuivré, mot allumé, vraie ponctuation en écoute directe, extraits sans miettes sur YouTube.
 - v0.4 (24 nov.) : nom « Réplique », recalage automatique des fichiers, raccourcis clavier, paquet ZIP à télécharger, interrupteur recentré, langue du film confirmée avant d’être imposée.
+- v0.8.2 (1er déc.) : code public (licence MIT), politique de confidentialité, plus aucune session GitHub envoyée ; fiche publique sur addons.mozilla.org (go du 1er déc.).
 - v0.8.1 (1er déc.) : sous-titres dans la petite fenêtre (Chrome, Edge), protection de Firefox pendant la petite fenêtre, mise à jour en un double-clic et « Relancer », les paroles priment sur la musique.
 - v0.8.0 (30 nov.) : relais par Whisper (écoute directe précise), mode précis tout seul avec la clé, nouvelle version annoncée dans le panneau.
 - v0.7.9 (30 nov.) : plaque « Musique », phrases inventées sur la musique écartées ; v0.7.4 à v0.7.8 (30 nov.) : corrections de l’essai réel (modèles de Groq coupés, lecteur intégré remplacé, langue d’après le titre de l’onglet, en-tête collé, décodeur neuf à chaque saut, langue imposée à tort).

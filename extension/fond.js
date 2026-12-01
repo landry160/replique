@@ -437,9 +437,9 @@ async function migrerPrecis() {
 chrome.runtime.onInstalled.addListener(migrerPrecis);
 
 // ---------- Une nouvelle version existe-t-elle ? (demande du 30 nov.) ----------
-// Vu le 30 nov. : une mise à jour de Chrome n'avait pas pris, et rien ne le disait. Le dépôt est privé : sa page
-// « dernière version » ne s'ouvre qu'avec une session GitHub qui y a accès, dans ce navigateur ; elle redirige vers
-// …/releases/tag/vX.Y.Z. Une fois par jour au plus ; sans réponse (pas connecté, hors ligne), rien ne s'affiche.
+// Vu le 30 nov. : une mise à jour de Chrome n'avait pas pris, et rien ne le disait. La page « dernière version » du
+// dépôt (public depuis le 1er déc.) redirige vers …/releases/tag/vX.Y.Z. Sans la session GitHub de la personne
+// (credentials: 'omit' : rien de son compte ne part). Une fois par jour au plus ; sans réponse (hors ligne), rien.
 const ADRESSE_VERSIONS = 'https://github.com/landry160/replique/releases/latest';
 function versionPlusRecente(a, b) {
   const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
@@ -453,7 +453,7 @@ async function nouvelleVersion() {
   if (!vue || !(Date.now() - vue.quand < 24 * 3600_000)) {
     vue = { quand: Date.now(), version: null, adresse: null };
     try {
-      const r = await fetch(d.adresseVersions || ADRESSE_VERSIONS, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+      const r = await fetch(d.adresseVersions || ADRESSE_VERSIONS, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
       const m = r.ok && /\/releases\/tag\/v?(\d+\.\d+\.\d+)\/?$/.exec(r.url);
       if (m) vue = { quand: Date.now(), version: m[1], adresse: r.url };
     } catch (e) { /* hors ligne : on réessaiera demain */ }
