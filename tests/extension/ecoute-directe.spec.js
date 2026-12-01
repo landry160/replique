@@ -139,6 +139,36 @@ test('Écoute directe : une musique tenue n’est pas envoyée à Whisper ; l’
   expect(d.repliques.filter((c) => !c.musique && c.debut > 70 && c.debut < 90)).toEqual([]);
 });
 
+// Demande du 1er déc. : « il y a une musique en fond, il y a des paroles, mais ça met quand même “Musique” au lieu des
+// paroles ; les paroles doivent toujours primer ». Film : les répliques dans une pièce qui résonne, une nappe d'accords
+// 3 dB sous la voix tout le long, puis 30 s de nappe seule (outils/film-fond.mjs).
+test('Écoute directe, paroles sur une musique de fond : chaque morceau parlé va à Whisper, jamais « Musique » sur une parole ; la musique seule reste reconnue', async ({ page, fond }) => {
+  test.setTimeout(150_000);
+  const reps = (await (await fetch(SERVEUR + '/medias/repliques.json')).json()).repliques;
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film-fond.webm&son=1');
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
+  await page.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 30; return v.play(); });
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 88, null, { timeout: 90_000 });
+  // Tout ce qui a été dit jusqu'à 85 s est revenu (la nappe seule ne part pas chez Whisper : elle est reconnue aussitôt)
+  await expect.poll(async () => (await direct(fond, onglet)).repliques.some((c) => c.dit && c.dit[1] > 85), { timeout: 15_000 }).toBe(true);
+  const d = await direct(fond, onglet);
+  const parlees = reps.filter((r) => r.debut > 30.5 && r.fin < 87);
+  const musiques = d.repliques.filter((c) => c.musique), paroles = d.repliques.filter((c) => !c.musique);
+  console.log('Paroles', paroles.length, '· plages « Musique »', musiques.map((c) => c.dit.join('–')).join(', '), '· journal', JSON.stringify(d.journal));
+  // Aucune plage « Musique » ne chevauche une réplique dite (heures où c'était dit : l'écran les montre quelques secondes après)
+  expect(musiques.filter((m) => reps.some((r) => m.dit[0] < r.fin - 0.1 && m.dit[1] > r.debut + 0.1))).toEqual([]);
+  // Les répliques sont transcrites : chacune (sauf celles qu'un morceau trop vieux a fait sauter) a sa parole à l'écran
+  const couvertes = parlees.filter((r) => paroles.some((c) => c.dit[0] < r.fin && c.dit[1] > r.debut));
+  console.log('Sans parole affichée :', parlees.filter((r) => !couvertes.includes(r)).map((r) => r.n + ' (' + r.debut + ' s)').join(', ') || 'aucune');
+  expect(parlees.length).toBeGreaterThanOrEqual(6);
+  expect(couvertes.length).toBe(parlees.length - d.journal.perimes);
+  // Témoin : la nappe seule (la longue pause entre les deux dernières répliques) est reconnue comme musique, sans rien
+  // demander à Whisper
+  const [avant, apres] = reps.slice(-2);
+  expect(d.journal.musiques).toBeGreaterThanOrEqual(1);
+  expect(musiques.some((m) => m.dit[0] >= avant.fin - 0.5 && m.dit[1] <= apres.debut)).toBe(true);
+});
+
 test('Écoute directe : Groq répond dans le désordre (le premier morceau en retard) : les répliques s’affichent quand même dans l’ordre où elles ont été dites', async ({ page, fond }) => {
   test.setTimeout(120_000);
   const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film.webm&son=1', SERVEUR + '/groq-desordre/openai/v1');

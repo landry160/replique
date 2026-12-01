@@ -190,21 +190,96 @@
     return e.filter((x) => x < 0.5 * m).length / e.length;
   };
 
+  // Les syllabes dans la bande de la voix (300 à 3 000 Hz, deux fois filtrée : la basse, la batterie et les aigus d'une
+  // musique comptent peu) : part des trames de 20 ms à plus de 8 dB sous le maximum de leur voisinage (± 200 ms), dans
+  // un passage sonore. Une voix, même sur une musique de fond, plonge entre ses syllabes ; une musique tenue, non.
+  // Mesuré le 1er déc. : 0 sur les musiques tenues et la batterie seule, 0,07 à 0,30 sur des répliques sous une musique
+  // jusqu'à 5 dB sous la voix. Indices dans pcm ; null si trop court.
+  STP.creuxVoix = function (pcm, a, b) {
+    a = Math.max(0, a); b = Math.min(pcm.length, b);
+    const t = Math.round(F * 0.02);
+    if (b - a < 10 * t) return null;
+    const dt = 1 / F, rcH = 1 / (2 * Math.PI * 300), rcB = 1 / (2 * Math.PI * 3000), aH = rcH / (rcH + dt), aB = dt / (rcB + dt);
+    const d0 = Math.max(0, a - Math.round(0.05 * F));   // 50 ms d'élan pour les filtres
+    let y = pcm.subarray(d0, b);
+    for (let k = 0; k < 2; k++) {
+      const z = new Float32Array(y.length);
+      let xp = y.length ? y[0] : 0, yH = 0, yB = 0;
+      for (let i = 0; i < y.length; i++) { yH = aH * (yH + y[i] - xp); xp = y[i]; yB += aB * (yH - yB); z[i] = yB; }
+      y = z;
+    }
+    const e = [];
+    for (let i = a - d0; i + t <= y.length; i += t) {
+      let s = 0;
+      for (let j = i; j < i + t; j++) s += y[j] * y[j];
+      e.push(10 * Math.log10(s / t + 1e-12));
+    }
+    let creux = 0;
+    for (let i = 0; i < e.length; i++) {
+      let m = -Infinity;
+      for (let j = Math.max(0, i - 10); j <= Math.min(e.length - 1, i + 10); j++) if (e[j] > m) m = e[j];
+      if (m > -52 && e[i] < m - 8) creux++;
+    }
+    return creux / e.length;
+  };
+
+  // Clairement pas une voix : presque aucun creux, ni sur tout le son, ni dans la bande de la voix. Les deux mesures
+  // doivent le dire : chacune seule se trompe (mesuré le 1er déc.) — l'écho d'une pièce et une musique de fond
+  // remplissent les creux d'une voix sur tout le son ; une voix très réverbérée sous une musique forte n'en laisse plus
+  // dans sa bande. Trop court pour juger : on ne dit pas « pas une voix ».
+  // Jugé par tranches de 1,5 s (pas de 0,5 s) : il suffit d'une tranche avec une voix. Sur tout le passage d'un coup,
+  // une phrase de 2 s suivie de 4 s de musique était diluée et passait pour de la musique (vu le 1er déc.).
+  // Une tranche n'est jugée que sur son SON : les silences du début et de la fin sont retirés (une musique qui s'arrête
+  // laisse un grand creux, qui n'est pas celui d'une syllabe), et il en faut au moins 1 s. Réponse : true (pas une voix),
+  // false (une voix), null (pas assez de son pour juger).
+  const tranche = (pcm, a, b, minimum) => {
+    const t = Math.round(F * 0.02);
+    let premier = -1, dernier = -1;
+    for (let i = a, k = 0; i + t <= b; i += t, k++) {
+      let s = 0;
+      for (let j = i; j < i + t; j++) s += pcm[j] * pcm[j];
+      if (10 * Math.log10(s / t + 1e-12) > -46) { if (premier < 0) premier = k; dernier = k; }
+    }
+    if (premier < 0) return null;
+    const a2 = a + premier * t, b2 = a + (dernier + 1) * t;
+    if (b2 - a2 < minimum) return null;
+    const p = STP.partCreux(pcm, a2, b2);
+    if (p === null) return null;
+    if (p >= 0.12) return false;
+    const v = STP.creuxVoix(pcm, a2, b2);
+    return v === null ? null : v < 0.04;
+  };
+  STP.pasUneVoix = function (pcm, a, b) {
+    a = Math.max(0, Math.round(a)); b = Math.min(pcm.length, Math.round(b));
+    const L = Math.round(1.5 * F), pas = Math.round(0.5 * F);
+    if (b - a > L) {
+      let musique = false;
+      for (let x = a; ; x += pas) {
+        const y = Math.min(b, x + L), r = tranche(pcm, y - L, y, F);
+        if (r === false) return false;
+        if (r === true) musique = true;
+        if (y >= b) break;
+      }
+      if (musique) return true;
+    }
+    // Court, ou aucune tranche avec assez de son : le passage entier ; trop peu de son pour juger, ce n'est pas « pas
+    // une voix » (les heures de Whisper peuvent tomber un peu à côté d'un mot bref)
+    return tranche(pcm, a, b, 0) === true;
+  };
+
   // Les répliques de Whisper confrontées au son de l'extrait (vu le 30 nov. : « une phrase jamais dite, c'était juste
-  // de la musique » ; Whisper invente des phrases sur la musique, parfois très sûr de lui) :
-  // - son presque sans creux (moins de 12 %) : ce n'est pas une voix, la réplique est écartée ;
-  // - un peu plus varié (moins de 22 % : musique rythmée, ou voix sur de la musique) : gardée seulement si Whisper en
-  //   est sûr ;
-  // - au-delà : une voix.
-  // Les plages sonores de 2,5 s et plus, sans réplique gardée et presque sans creux, deviennent « musique ».
+  // de la musique » ; Whisper invente des phrases sur la musique, parfois très sûr de lui). Demande du 1er déc. : « les
+  // paroles doivent toujours primer sur la musique » (des répliques dites sur une musique de fond étaient écartées, et
+  // « Musique » s'affichait à leur place). Une réplique n'est donc écartée que si le son n'est clairement pas une voix
+  // (STP.pasUneVoix) ; au moindre doute, elle est gardée. Les réponses très peu sûres de Whisper sont déjà écartées
+  // (STP.repliquesDepuisWhisper).
+  // Les plages sonores de 2,5 s et plus, sans réplique gardée et sans syllabe, deviennent « musique ».
   STP.trierVoixMusique = function (reps, pcm, debutExtrait) {
     const idx = (t) => Math.round((t - debutExtrait) * F);
     const repliques = [];
     let ecartees = 0;
     for (const c of reps) {
-      const p = STP.partCreux(pcm, idx(c.debut), idx(c.fin));
-      const conf = c.confiance || {}, sur = (conf.lp ?? 0) >= -0.5 && (conf.nsp ?? 0) <= 0.3;
-      if (p !== null && (p < 0.12 || (p < 0.22 && !sur))) ecartees++;
+      if (STP.pasUneVoix(pcm, idx(c.debut), idx(c.fin))) ecartees++;
       else repliques.push(c);
     }
     // Trames sonores (au-dessus de -46 dB) que ne couvre aucune réplique gardée (à 0,2 s près)
@@ -214,8 +289,9 @@
     const clore = () => {
       if (debut >= 0 && (dernier - debut + 1) * pas >= 2.5) {
         const a = debutExtrait + debut * pas, b = debutExtrait + (dernier + 1) * pas;
-        const p = STP.partCreux(pcm, idx(a), idx(b));
-        if (p !== null && p < 0.22) musiques.push({ debut: +a.toFixed(3), fin: +b.toFixed(3), texte: '', musique: true });
+        // Presque sans creux, et aucune syllabe dans la bande de la voix : une voix que Whisper n'a pas transcrite
+        // n'est pas annoncée « Musique » (rien ne s'affiche plutôt qu'une étiquette fausse)
+        if (STP.pasUneVoix(pcm, idx(a), idx(b))) musiques.push({ debut: +a.toFixed(3), fin: +b.toFixed(3), texte: '', musique: true });
       }
       debut = -1;
     };

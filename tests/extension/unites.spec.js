@@ -301,7 +301,9 @@ test('Whisper : phrases inventées connues, répétitions en boucle et réponses
   expect(r.map((c) => c.confiance)).toEqual([{ lp: -0.25, nsp: 0.05 }, { lp: -0.6, nsp: 0.4 }]);
 });
 
-test('Voix ou musique : une « réplique » sur une musique tenue est écartée, sur une voix gardée ; la musique sans parole est repérée', async ({ page }) => {
+// Demande du 1er déc. : « les paroles doivent toujours primer sur la musique ». La règle du 30 nov. qui écartait une
+// réplique incertaine sur un son « rythmé » est retirée : au moindre doute, la réplique est gardée.
+test('Voix ou musique : une « réplique » sur une musique tenue est écartée, sur une voix ou un son rythmé gardée ; la musique sans parole est repérée', async ({ page }) => {
   const r = await page.evaluate(() => {
     const F = STP.FREQ, pcm = new Float32Array(15 * F);
     // 0-5 s : musique tenue (mélodie continue) ; 5-10 s : « voix » (syllabes de 150 ms, creux de 100 ms) ;
@@ -312,9 +314,10 @@ test('Voix ou musique : une « réplique » sur une musique tenue est écartée,
     const sur = { lp: -0.2, nsp: 0.02 }, incertain = { lp: -0.7, nsp: 0.4 };
     const c = (debut, fin, texte, confiance) => ({ debut, fin, texte, confiance });
     const creux = [[0, 5], [5, 10], [10, 15]].map(([a, b]) => +STP.partCreux(pcm, a * F, b * F).toFixed(2));
+    const syllabes = [[0, 5], [5, 10], [10, 15]].map(([a, b]) => +STP.creuxVoix(pcm, a * F, b * F).toFixed(2));
     const tri = (reps) => STP.trierVoixMusique(reps, pcm, 100);   // l'extrait commence à 100 s dans la vidéo
     return {
-      creux,
+      creux, syllabes,
       surMusiqueTenue: tri([c(100.5, 104.5, 'Phrase inventée.', sur)]),
       surVoix: tri([c(105.2, 109.8, 'Une vraie réplique.', incertain)]),
       surRythmeIncertain: tri([c(110.2, 114.8, 'Phrase inventée.', incertain)]).repliques.length,
@@ -324,15 +327,84 @@ test('Voix ou musique : une « réplique » sur une musique tenue est écartée,
   expect(r.creux[0]).toBeLessThan(0.12);                                  // témoin : la mesure voit la musique tenue…
   expect(r.creux[1]).toBeGreaterThan(0.3);                                // …la voix…
   expect(r.creux[2]).toBeGreaterThanOrEqual(0.12); expect(r.creux[2]).toBeLessThan(0.22);   // …et la musique rythmée entre les deux
+  expect(r.syllabes[0]).toBeLessThan(0.04);                               // dans la bande de la voix : aucune syllabe dans la musique tenue…
+  expect(r.syllabes[1]).toBeGreaterThan(0.1);                             // …des syllabes dans la voix
   expect(r.surMusiqueTenue.repliques).toEqual([]);                        // inventée sur la musique : écartée même « sûre »
   expect(r.surMusiqueTenue.ecartees).toBe(1);
   expect(r.surVoix.repliques.map((x) => x.texte)).toEqual(['Une vraie réplique.']);   // une voix : gardée même incertaine
-  expect(r.surRythmeIncertain).toBe(0);                                   // musique rythmée : écartée si Whisper doute…
-  expect(r.surRythmeSur).toBe(1);                                         // …gardée s'il est sûr (une chanson)
+  expect(r.surRythmeIncertain).toBe(1);                                   // son rythmé : gardé même si Whisper doute (les paroles priment)…
+  expect(r.surRythmeSur).toBe(1);                                         // …et s'il est sûr (une chanson)
   // La musique tenue, sans réplique gardée, devient « musique » ; la voix n'en est pas
   const m = r.surVoix.musiques;
   expect(m.length).toBeGreaterThanOrEqual(1);
   expect(m[0]).toMatchObject({ musique: true, texte: '' });
   expect(m[0].debut).toBeLessThan(100.1); expect(m[0].fin).toBeGreaterThan(104.9); expect(m[0].fin).toBeLessThan(105.3);
   expect(m.some((x) => x.debut < 109.5 && x.fin > 105.5)).toBe(false);
+});
+
+// Demande du 1er déc. : « il y a une musique en fond, il y a des paroles, mais ça met quand même “Musique” au lieu des
+// paroles ». Reproduit avec les vraies voix du film de test : l'écho d'une pièce (comme le son d'un vrai film) et une
+// musique de fond. Avant, les creux de la voix étaient comblés et des répliques étaient écartées.
+test('Voix ou musique : des répliques dites sur une musique de fond, dans une pièce qui résonne, sont gardées et jamais annoncées « Musique »', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const F = STP.FREQ;
+    const reps = (await (await fetch('/medias/repliques.json')).json()).repliques;
+    const brut = await (await fetch('/medias/parole.wav')).arrayBuffer();
+    const tmp = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(brut);
+    const ctx = new OfflineAudioContext(1, Math.ceil(tmp.duration * F), F);
+    const src = ctx.createBufferSource(); src.buffer = tmp; src.connect(ctx.destination); src.start();
+    const voix = (await ctx.startRendering()).getChannelData(0);
+    // L'écho d'une pièce : sept reflets de 30 à 320 ms
+    const reflets = [[30, 0.5], [55, 0.45], [85, 0.4], [120, 0.32], [170, 0.25], [240, 0.18], [320, 0.12]];
+    const salle = new Float32Array(voix.length);
+    for (let i = 0; i < voix.length; i++) {
+      let s = 0.8 * voix[i];
+      for (const [ms, g] of reflets) { const j = i - Math.round(ms * F / 1000); if (j >= 0) s += g * voix[j]; }
+      salle[i] = 0.7 * s;
+    }
+    let s2 = 0, n = 0;
+    for (const x of reps) for (let i = Math.round(x.debut * F); i < Math.round(x.fin * F); i++) { s2 += salle[i] ** 2; n++; }
+    const fort = Math.sqrt(s2 / n);
+    // Deux musiques de fond : une nappe d'accords 6 dB sous la voix, une mélodie 15 dB sous la voix
+    const nappe = (t) => { const k = Math.floor((t / 2) % 4), w = (f) => Math.sin(2 * Math.PI * f * t);
+      return (0.05 * w(220 + 27 * k) + 0.04 * w(277 + 30 * k) + 0.04 * w(330 + 33 * k) + 0.03 * w(440 + 54 * k)) * (0.8 + 0.2 * w(0.3)) + 0.08 * w(55 + 7 * k); };
+    const melodie = (t) => 0.12 * Math.sin(2 * Math.PI * (392 + 98 * Math.floor((t * 2) % 4)) * t) + 0.08 * Math.sin(2 * Math.PI * (587 + 73 * Math.floor((t * 3) % 3)) * t) + 0.05 * Math.sin(2 * Math.PI * 196 * t);
+    const resultat = {};
+    for (const [nom, mus, db] of [['nappe', nappe, -6], ['melodie', melodie, -15]]) {
+      let m2 = 0; for (let i = 0; i < 20 * F; i++) m2 += mus(i / F) ** 2;
+      const g = fort * 10 ** (db / 20) / Math.sqrt(m2 / (20 * F));
+      const pcm = new Float32Array(salle.length);
+      for (let i = 0; i < pcm.length; i++) pcm[i] = salle[i] + g * mus(i / F);
+      const incertain = { lp: -0.7, nsp: 0.4 };
+      const tri = STP.trierVoixMusique(reps.map((x) => ({ debut: x.debut, fin: x.fin, texte: x.texte, confiance: incertain })), pcm, 0);
+      resultat[nom] = {
+        // témoin : l'ancienne règle (creux sur tout le son sous 12 %, ou sous 22 % si Whisper doute) en écartait
+        ancienne: reps.filter((x) => STP.partCreux(pcm, Math.round(x.debut * F), Math.round(x.fin * F)) < 0.22).length,
+        gardees: tri.repliques.length, total: reps.length,
+        musiqueSurParole: tri.musiques.filter((m) => reps.some((x) => m.debut < x.fin && m.fin > x.debut)).length,
+        // écoute directe : aucun morceau de 3 ou 8 s qui commence sur une réplique n'est privé de Whisper
+        morceauxSautes: reps.flatMap((x) => [3, 8].map((L) => STP.pasUneVoix(pcm, Math.round((x.debut - 0.5) * F), Math.round((x.debut - 0.5 + L) * F)))).filter(Boolean).length,
+        // la musique seule reste reconnue : 8 s de musique sans voix
+        musiqueSeule: (() => { const p = new Float32Array(8 * F); for (let i = 0; i < p.length; i++) p[i] = g * mus(i / F); return STP.pasUneVoix(p, 0, p.length); })(),
+      };
+    }
+    return resultat;
+  });
+  for (const nom of ['nappe', 'melodie']) {
+    const x = r[nom];
+    expect(x.ancienne, nom).toBeGreaterThanOrEqual(1);        // témoin : le cas est bien celui qui faisait défaut
+    expect(x.gardees, nom).toBe(x.total);                      // toutes les paroles sont gardées
+    expect(x.musiqueSurParole, nom).toBe(0);                   // « Musique » jamais posé sur une parole
+    expect(x.morceauxSautes, nom).toBe(0);
+    expect(x.musiqueSeule, nom).toBe(true);                    // la musique seule n'est pas prise pour une voix
+  }
+});
+
+test('À l’écran, une parole passe avant une plage « Musique » qui la chevauche', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const l = new STP.Repliques([{ debut: 10, fin: 14, texte: 'Une vraie réplique.' }, { debut: 12, fin: 20, texte: '', musique: true }]);
+    const seule = new STP.Repliques([{ debut: 12, fin: 20, texte: '', musique: true }]);
+    return { a11: l.active(11).texte, a13: l.active(13).texte, a16: !!l.active(16).musique, seule: !!seule.active(13).musique, apres: l.active(21) };
+  });
+  expect(r).toEqual({ a11: 'Une vraie réplique.', a13: 'Une vraie réplique.', a16: true, seule: true, apres: null });
 });

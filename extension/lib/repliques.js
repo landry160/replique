@@ -13,6 +13,7 @@
       this.liste.sort((a, b) => a.debut - b.debut);
     }
     // Réplique visible au temps t de la vidéo. Le fichier peut être recalé : début affiché = a × début + b.
+    // Une parole passe toujours avant une plage « musique » qui la chevauche (demande du 1er déc.).
     active(t, a = 1, b = 0) {
       const l = this.liste;
       let bas = 0, haut = l.length - 1, k = -1;
@@ -20,8 +21,13 @@
         const mil = (bas + haut) >> 1;
         if (a * l[mil].debut + b <= t) { k = mil; bas = mil + 1; } else haut = mil - 1;
       }
-      for (let i = k; i >= 0 && i >= k - 4; i--) if (t < a * l[i].fin + b) return l[i];
-      return null;
+      let musique = null;
+      for (let i = k; i >= 0 && i >= k - 4; i--) {
+        if (t >= a * l[i].fin + b) continue;
+        if (!l[i].musique) return l[i];
+        if (!musique) musique = l[i];
+      }
+      return musique;
     }
   };
 

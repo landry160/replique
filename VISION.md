@@ -27,6 +27,8 @@ Sixième retour, le 25 nov. : signer le paquet Firefox chez Mozilla (« non list
 
 Septième retour, le 30 nov., après un vrai essai sur un site de séries (épisodes en VF dans un lecteur intégré) et plusieurs versions corrigées dans la journée : « ça marche bien, j’aime beaucoup » ; une plaque **« Musique »** quand il n’y a que de la musique, et plus jamais de phrase inventée sur la musique. Puis, parmi les idées proposées : **« un secours aussi bon que le mode précis »** (quand rien ne peut être préparé d’avance, le relais passe par Whisper : quelques secondes de retard, mais des phrases justes et ponctuées, sur n’importe quel site) et **« plus simple »** : le mode précis tout seul dès que la clé Groq est enregistrée, et le panneau qui dit qu’une nouvelle version existe (« la mise à jour Chrome qui n’avait pas pris aujourd’hui montre que c’est utile »).
 
+Huitième retour, le 1er déc. : « ça marche très bien, je suis vraiment content » ; dans la petite fenêtre (Picture-in-Picture), les sous-titres aussi, gros, sans cacher l’image ; et **« les paroles doivent toujours primer sur la musique »** : sur une musique de fond, des répliques étaient prises pour de la musique et « Musique » s’affichait à leur place.
+
 Étude de faisabilité du 24 novembre 2026 : [docs/etude-faisabilite.html](docs/etude-faisabilite.html) (copie locale ; la page publiée ce jour-là n'est plus en ligne).
 
 ## Intention
@@ -57,6 +59,7 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - **Un mode gratuit sans clé ni compte** ; avec la clé Groq gratuite (la même que Verbe), **le mode précis s’allume tout seul**, partout (30 nov.) ; « Gratuit » reste à un clic.
 - **À l’heure comme Netflix** dès que c’est possible, YouTube compris : la pré-écoute lit le son déjà chargé par le lecteur pour que le texte arrive avec la voix, ponctué.
 - **Un relais aussi juste que le mode précis** : quand rien n’est prêt d’avance (lecteur qu’on ne peut pas lire, début, saut, allumage en cours de route), Whisper écoute le son joué — quelques secondes de retard, mais des phrases justes et ponctuées, dans l’ordre, sur n’importe quel site et dans Firefox aussi. La reconnaissance du navigateur ne prend la main qu’à la limite du jour de Groq.
+- **Les paroles priment sur la musique** (1er déc.) : une réplique n’est écartée, et « Musique » ne s’affiche, que si le son n’est clairement pas une voix ; au moindre doute, les paroles gagnent.
 - **On sait quand une nouvelle version existe** : le panneau le dit en une ligne et mène à la page de la version.
 - **Calme et lisible** : deux lignes de 42 caractères au plus, réunies sur une même plaque, taille qui suit la vidéo ; en écoute directe, le texte défile ligne par ligne, jamais mot à mot, et seuls les mots nouveaux apparaissent.
 - **Une identité à soi : le cuivre de Verbe.** Le style « Signature » (plaque de verre brun, liseré cuivré, police Inter, le mot prononcé qui s’allume en cuivre) est le style par défaut ; le panneau porte les mêmes couleurs. On ne copie pas l’allure de Netflix ou de YouTube (leurs styles restent au choix, rangés dans les réglages fins).
@@ -80,6 +83,7 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - v0.1 à v0.4 (24 nov.) : versions de travail, jamais commitées (le premier commit est la 0.5.0).
 - v0.3 (24 nov.) : style Signature cuivré, mot allumé, vraie ponctuation en écoute directe, extraits sans miettes sur YouTube.
 - v0.4 (24 nov.) : nom « Réplique », recalage automatique des fichiers, raccourcis clavier, paquet ZIP à télécharger, interrupteur recentré, langue du film confirmée avant d’être imposée.
+- v0.8.1 (1er déc.) : sous-titres dans la petite fenêtre (Chrome, Edge), protection de Firefox pendant la petite fenêtre, mise à jour en un double-clic et « Relancer », les paroles priment sur la musique.
 - v0.8.0 (30 nov.) : relais par Whisper (écoute directe précise), mode précis tout seul avec la clé, nouvelle version annoncée dans le panneau.
 - v0.7.9 (30 nov.) : plaque « Musique », phrases inventées sur la musique écartées ; v0.7.4 à v0.7.8 (30 nov.) : corrections de l’essai réel (modèles de Groq coupés, lecteur intégré remplacé, langue d’après le titre de l’onglet, en-tête collé, décodeur neuf à chaque saut, langue imposée à tort).
 - v0.7.0 (25 nov.) : écoute gratuite dans Firefox 162 (langues téléchargées d’un clic depuis le panneau) ; chaque film retrouve son fichier et son décalage ; les deux langues à la fois.

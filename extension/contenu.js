@@ -478,7 +478,11 @@
     if (C.mode === 'fichier') { const c = C.fichier && C.fichier.repliques.active(t, C.fichier.echelle || 1, +reglages.decalage || 0); return { texte: c ? c.texte : '', cue: null, autre: c ? autreTexte(c, C.fichier) : null }; }
     if (C.mode === 'precis') {
       const c = C.ia.active(t, 1, +reglages.decalage || 0);
-      if (c && c.musique) return { texte: '♪', cue: c };   // de la musique, sans parole
+      if (c && c.musique) {   // de la musique, sans parole… sauf si le relais en direct y a entendu des paroles : elles priment
+        const r = C.secours ? C.secours.affichageA(t) : null;
+        if (r && r.texte && !(r.cue && r.cue.musique)) return r;
+        return { texte: '♪', cue: c };
+      }
       if (c) return { texte: c.texte, cue: c, autre: autreTexte(c, null) };
       // Rien de prêt ici : l'écoute en direct prend le relais. Sauf là où la pré-écoute a déjà tout entendu : c'est un
       // silence, et une phrase du relais, dite plus tôt, y serait de trop.
@@ -1099,8 +1103,9 @@
       if (x.seq === undefined) {
         if (!STP.voixPresente(pcm)) { this.journal.silences++; return; }
         x.seq = this.envoyes++;
-        const creux = STP.partCreux(pcm, 0, pcm.length);
-        if (creux !== null && creux < 0.12) {   // musique tenue : rien à demander à Whisper
+        // Clairement pas une voix (musique tenue) : rien à demander à Whisper. Au moindre doute, il écoute : une voix
+        // sur une musique de fond doit être transcrite (demande du 1er déc. : « les paroles priment sur la musique »)
+        if (STP.pasUneVoix(pcm, 0, pcm.length)) {
           this.journal.musiques++;
           this.pret(x.seq, [{ debut, fin, texte: '', musique: true }], fin);
           return;
@@ -1171,7 +1176,8 @@
       if (t - fin > DIRECT.vieux * vitesse) { this.journal.perimes++; return; }
       cues.sort((a, b) => a.debut - b.debut);
       const debut = Math.min(Math.max(t + 0.1, this.finAffichee), t + 2 * vitesse), d = debut - cues[0].debut;
-      const affichees = cues.map((c) => ({ debut: c.debut + d, fin: c.fin + d, texte: c.texte, ...(c.orig ? { orig: c.orig } : {}), ...(c.musique ? { musique: true } : {}) }));
+      // dit : quand c'était dit dans la vidéo (le débogage et les tests le lisent ; l'affichage suit debut et fin)
+      const affichees = cues.map((c) => ({ debut: c.debut + d, fin: c.fin + d, texte: c.texte, dit: [c.debut, c.fin], ...(c.orig ? { orig: c.orig } : {}), ...(c.musique ? { musique: true } : {}) }));
       this.finAffichee = affichees[affichees.length - 1].fin;
       this.journal.retard = +d.toFixed(2);
       this.journal.affichees += affichees.filter((c) => !c.musique).length;
@@ -1203,7 +1209,7 @@
     debogage() {
       return {
         journal: { ...this.journal }, enVol: this.enVol,
-        repliques: this.repliques.liste.map((c) => ({ debut: +c.debut.toFixed(2), fin: +c.fin.toFixed(2), texte: c.texte, ...(c.musique ? { musique: true } : {}) })),
+        repliques: this.repliques.liste.map((c) => ({ debut: +c.debut.toFixed(2), fin: +c.fin.toFixed(2), texte: c.texte, dit: c.dit ? c.dit.map((x) => +x.toFixed(2)) : null, ...(c.musique ? { musique: true } : {}) })),
       };
     }
     arreter() {
