@@ -1108,7 +1108,7 @@
       }
       const seq = x.seq;
       if (Date.now() < this.pauseJusqua) { this.pret(seq, [], fin); return; }   // Groq a demandé d'attendre
-      if (this.enVol >= 2) {   // le plus récent attend son tour ; celui qui attendait est oublié
+      if (this.enVol >= (this.discret ? 1 : 2)) {   // le plus récent attend son tour ; celui qui attendait est oublié (relais : un à la fois)
         if (this.enAttente) { this.journal.perimes++; this.pret(this.enAttente.seq, [], this.enAttente.fin); }
         this.enAttente = x;
         return;
@@ -1121,10 +1121,11 @@
       const choisie = reglages.langueFilm === 'fr' || reglages.langueFilm === 'en';
       const controle = !choisie && !!C.langueEntendue && ++this.controles % 3 === 0;
       const langue = choisie ? reglages.langueFilm : controle ? null : C.langueEntendue;
-      versFond({ type: 'transcrire', wav: STP.enBase64(STP.wav16(pcm)), langue }).then(async (rep) => {
+      versFond({ type: 'transcrire', wav: STP.enBase64(STP.wav16(pcm)), langue, relais: this.discret }).then(async (rep) => {
         this.enVol--;
         if (!this.actif) return;
-        const vaut = generation === this.generation;   // pas d'un saut dans la vidéo depuis
+        const vaut = generation === this.generation;
+        if (rep && rep.code === 'occupe') { this.journal.cedes = (this.journal.cedes || 0) + 1; if (vaut) this.pret(seq, [], fin); this.suivant(); return; }   // la pré-écoute passe d'abord   // pas d'un saut dans la vidéo depuis
         if (!rep || !rep.ok) { if (vaut) this.pret(seq, [], fin); this.echec(rep); this.suivant(); return; }
         this.echecs = 0;
         // En temps du son (0 = début du morceau) : le tri voix/musique lit le son à ces heures-là

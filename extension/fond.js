@@ -165,9 +165,18 @@ async function creneau() {
   }
 }
 
-async function transcrire({ wav, langue }) {
+// Le relais (écoute directe pendant que la pré-écoute rattrape) passe après elle : au-delà de 10 transcriptions dans
+// la minute, il saute son tour au lieu d'attendre (une phrase en retard ne servirait plus) ; la pré-écoute garde ses 8.
+// Vu le 1er déc. : sans cette priorité, le relais ralentissait la pré-écoute qu'il devait couvrir.
+const PART_DU_RELAIS = 10;
+async function transcrire({ wav, langue, relais }) {
   const { cle } = await config();
   if (!cle) return { ok: false, code: 'cle', erreur: 'Ajoute ta clé Groq dans le panneau pour le mode précis.' };
+  if (relais) {
+    const t = Date.now();
+    while (envois.length && t - envois[0] > 60_000) envois.shift();
+    if (envois.length >= PART_DU_RELAIS) return { ok: false, code: 'occupe', erreur: 'La pré-écoute passe d’abord.' };
+  }
   await creneau();
   const octets = base64VersOctets(wav);
   const rep = await appelGroq('parole', async (m, cle, api) => {

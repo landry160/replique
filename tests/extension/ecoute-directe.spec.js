@@ -173,3 +173,26 @@ test('Écoute directe, langue du film reconnue toute seule : imposée une fois c
   expect(l.length).toBeGreaterThan(0);
   for (const c of l) expect(c.texte).toMatch(/^\[fr\]Réplique entendue \d+\.$/);
 });
+
+// Vu le 1er déc. (campagne du bouclier) : le relais puisait dans les 18 transcriptions par minute de la pré-écoute, et
+// la ralentissait juste quand elle devait rattraper. La pré-écoute passe d'abord : au-delà de 10 dans la minute, le
+// relais saute son tour (sans attendre), la pré-écoute, elle, est toujours servie.
+test('Le relais laisse passer la pré-écoute : au-delà de 10 transcriptions dans la minute, il saute son tour', async ({ fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  const r = await fond.evaluate(async () => {
+    const pcm = new Int16Array(1600), b = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(b);
+    const e = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+    e(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); e(8, 'WAVE'); e(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); e(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+    const wav = btoa(String.fromCharCode(...new Uint8Array(b)));
+    const codes = [];
+    codes.push((await transcrire({ wav, langue: 'en', relais: true })).ok);                  // fenêtre vide : le relais passe
+    for (let i = 0; i < 9; i++) await transcrire({ wav, langue: 'en' });                     // la pré-écoute : 10 en tout
+    codes.push((await transcrire({ wav, langue: 'en', relais: true })).code);                // le relais cède
+    codes.push((await transcrire({ wav, langue: 'en' })).ok);                                // la pré-écoute passe encore
+    return codes;
+  });
+  expect(r).toEqual([true, 'occupe', true]);
+  expect((await journalApi()).filter((x) => x.type === 'transcription').length).toBe(11);   // la demande cédée n'est jamais partie
+});
