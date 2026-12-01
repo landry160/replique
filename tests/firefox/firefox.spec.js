@@ -153,6 +153,39 @@ test('Firefox : vidéo qu’on ne peut pas lire d’avance, avec une clé Groq :
   });
 });
 
+// Demande du 1er déc. : les sous-titres aussi dans la petite fenêtre de Firefox. Elle affiche le texte d'une piste
+// « subtitles » en mode « showing » et, sur YouTube, celui du conteneur de sous-titres du lecteur : Réplique tient les
+// deux à jour (l'intérieur de la petite fenêtre ne se voit pas d'ici : c'est ce qu'elle reçoit qui est vérifié).
+test('Firefox : la petite fenêtre reçoit les sous-titres de Réplique (piste « Réplique » et, sur YouTube, son conteneur) ; rien après l’arrêt', async () => {
+  await avecFirefox(async (ff) => {
+    const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    // Un lecteur à la YouTube : le conteneur que lit la petite fenêtre de Firefox sur YouTube
+    await ff.executer(video, () => { const v = document.querySelector('video'); v.parentElement.id = 'movie_player'; const c = document.createElement('div'); c.id = 'ytp-caption-window-container'; v.parentElement.appendChild(c); return true; });
+    expect((await envoyer(ff, '/pages/video.html', { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');
+    const vue = () => ff.executer(video, () => {
+      const v = document.querySelector('video'), p = [...v.textTracks].filter((x) => x.label === 'Réplique');
+      const boite = document.querySelector('#ytp-caption-window-container .captions-text');
+      return {
+        pistes: p.length, mode: p[0] ? p[0].mode : null, sorte: p[0] ? p[0].kind : null,
+        actifs: p[0] && p[0].activeCues ? [...p[0].activeCues].map((c) => c.text) : null,
+        yt: [...document.querySelectorAll('#ytp-caption-window-container .captions-text .caption-visual-line')].map((l) => l.textContent),
+        cache: boite ? boite.style.display : null, marque: v.hasAttribute('data-stp-piste'),
+      };
+    });
+    await allerA(ff, video, 5.6);
+    await ff.attendre(async () => (await texteAffiche(ff, video)) === 'Anywhere. Even without a file.', { message: 'réplique 2 sur la page' });
+    await ff.attendre(async () => { const x = await vue(); return x.actifs && x.actifs[0] === 'Anywhere. Even without a file.'; }, { message: 'réplique 2 pour la petite fenêtre' });
+    expect(await vue()).toEqual({ pistes: 1, mode: 'showing', sorte: 'subtitles', actifs: ['Anywhere. Even without a file.'], yt: ['Anywhere. Even without a file.'], cache: 'none', marque: true });
+    // Entre deux répliques : plus rien, nulle part
+    await allerA(ff, video, 8.6);
+    await ff.attendre(async () => { const x = await vue(); return x.actifs && x.actifs.length === 0 && x.yt.length === 0; }, { message: 'rien entre deux répliques' });
+    // Réplique éteinte : sa piste est coupée, rien n'est laissé dans le lecteur
+    await envoyer(ff, '/pages/video.html', { type: 'appliquer', reglages: { actif: false } });
+    await ff.attendre(async () => { const x = await vue(); return x.mode === 'disabled' && !x.marque && x.yt.length === 0 && x.pistes === 1; }, { message: 'piste coupée à l’arrêt' });
+  });
+});
+
 // Vu le 1er déc. dans son Firefox : sur une page interne, le panneau disait « Chrome ne laisse pas les extensions… »
 test('Firefox : page fermée aux extensions : le panneau nomme Firefox, pas Chrome', async () => {
   // Domaine interdit aux extensions, comme la boutique de Firefox (dans le Firefox de test, l'accès système du pilote

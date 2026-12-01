@@ -1,6 +1,6 @@
 {
   "name": "replique",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "private": true,
   "description": "Extension Chrome : des sous-titres français ou anglais sur n'importe quelle vidéo, depuis un fichier ou par l'IA qui écoute.",
   "type": "module",

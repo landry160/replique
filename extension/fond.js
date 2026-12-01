@@ -482,6 +482,13 @@ const TRAITEMENTS = {
   'titre?': (msg, exp) => ({ titre: (exp.tab && exp.tab.title) || '' }),
   // Le site de l'onglet, pour le script d'un lecteur intégré (Firefox ne le donne pas dans un cadre)
   'site?': (msg, exp) => { try { return { site: new URL(exp.tab.url).hostname || 'local' }; } catch (e) { return { site: null }; } },
+  // Firefox : la piste de sous-titres que Réplique donne à sa petite fenêtre reste transparente sur la page (Réplique
+  // y affiche déjà les siens). Posé par l'extension : les règles de sécurité d'un site ne peuvent pas le bloquer.
+  'cue-transparent': async (msg, exp) => {
+    if (!exp.tab) return { ok: false };
+    await chrome.scripting.insertCSS({ target: { tabId: exp.tab.id, frameIds: [exp.frameId || 0] }, css: 'video[data-stp-piste]::cue { color: transparent !important; background: transparent !important; text-shadow: none !important; outline: none !important; }' });
+    return { ok: true };
+  },
 };
 
 chrome.runtime.onMessage.addListener((msg, exp, repondre) => {

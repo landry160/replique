@@ -507,8 +507,70 @@
       C.affichage.afficher(texte, reglages.langueSous, cue, texte ? autre : null);
     }
     C.affichage.suivreMots(t - (+reglages.decalage || 0));
+    if (firefox) texteFirefox.poser(C.video, texteFenetre(texte, autre));
     C.boucle = requestAnimationFrame(boucle);
   }
+
+  // ---------- Firefox : les sous-titres dans SA petite fenêtre (demande du 1er déc.) ----------
+  // La petite fenêtre de Firefox affiche elle-même le texte d'une piste « subtitles » de la vidéo en mode « showing »
+  // (PictureInPictureChild.sys.mjs, setActiveTextTrack) et, sur YouTube, celui du conteneur de sous-titres du lecteur
+  // (#ytp-caption-window-container .captions-text .caption-visual-line, adaptateur youtube.js de Firefox). Réplique
+  // tient les deux à jour avec ce qu'elle affiche. Sur la page : piste transparente (::cue, posé par l'extension) et
+  // copie YouTube cachée, donc rien en double. Une piste ajoutée ne se retire pas : une seule par vidéo, réutilisée.
+  const pistesFirefox = new WeakMap();
+  const texteFirefox = {
+    video: null, piste: null, cue: null, texte: '', boite: null,
+    poser(video, texte) {
+      if (video !== this.video) { this.quitter(); this.video = video; }
+      const t = video.currentTime;
+      const couvre = !this.cue || (t >= this.cue.startTime && t < this.cue.endTime);
+      if (texte === this.texte && couvre) return;
+      this.texte = texte;
+      try {
+        if (!this.piste) {
+          this.piste = pistesFirefox.get(video) || video.addTextTrack('subtitles', 'Réplique', reglages.langueSous || 'fr');
+          pistesFirefox.set(video, this.piste);
+          video.setAttribute('data-stp-piste', '');
+          versFond({ type: 'cue-transparent' });
+        }
+        if (this.piste.mode !== 'showing') this.piste.mode = 'showing';
+        if (this.cue) { this.piste.removeCue(this.cue); this.cue = null; }
+        if (texte) {
+          this.cue = new VTTCue(Math.max(0, t - 0.05), t + 86400, texte.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+          this.piste.addCue(this.cue);
+        }
+      } catch (e) { /* piste impossible sur ce lecteur : la page garde ses sous-titres */ }
+      this.youtube(video, texte);
+    },
+    youtube(video, texte) {
+      const lecteur = video.closest('#movie_player, #shorts-player');
+      const conteneur = lecteur && lecteur.querySelector('#ytp-caption-window-container');
+      if (!conteneur) { this.retirerBoite(); return; }
+      if (!this.boite || this.boite.parentNode !== conteneur) {
+        this.retirerBoite();
+        this.boite = document.createElement('div');
+        this.boite.className = 'captions-text';
+        this.boite.setAttribute('data-stp', '');
+        this.boite.style.display = 'none';
+        conteneur.appendChild(this.boite);   // après ceux de YouTube : ses propres sous-titres, s'ils sont allumés, passent avant
+      }
+      // Des lignes neuves (pas un texte modifié) : l'adaptateur de Firefox n'écoute que les ajouts et les retraits
+      this.boite.replaceChildren(...(texte ? texte.split('\n') : []).map((l) => { const s = document.createElement('span'); s.className = 'caption-visual-line'; s.textContent = l; return s; }));
+    },
+    retirerBoite() { if (this.boite) { this.boite.remove(); this.boite = null; } },
+    quitter() {
+      try { if (this.piste) { if (this.cue) this.piste.removeCue(this.cue); this.piste.mode = 'disabled'; } } catch (e) { /* rien */ }
+      if (this.video) this.video.removeAttribute('data-stp-piste');
+      this.retirerBoite();
+      this.piste = null; this.cue = null; this.texte = ''; this.video = null;
+    },
+  };
+  // Le texte pour la petite fenêtre de Firefox : les lignes affichées (et la traduction au-dessus, en deux langues)
+  const texteFenetre = (texte, autre) => {
+    if (!texte) return '';
+    const lignes = texte === '♪' ? ['♪ ' + (reglages.langueSous === 'en' ? 'Music' : 'Musique') + ' ♪'] : STP.couperLignes(texte);
+    return (autre ? [autre, ...lignes] : lignes).join('\n');
+  };
   const lancerBoucle = () => { if (!C.boucle) C.boucle = requestAnimationFrame(boucle); };
 
   // ---------- La petite fenêtre (image dans l'image) : les sous-titres y vont aussi (demande du 30 nov.) ----------
@@ -1957,6 +2019,7 @@
     if (C.boucle) { cancelAnimationFrame(C.boucle); C.boucle = 0; }
     C.dernierTexte = null;
     if (C.affichage) { C.affichage.detruire(); C.affichage = null; }
+    try { texteFirefox.quitter(); } catch (e) { /* arrêt pendant le chargement du script */ }
     C.message = ''; C.ton = 'info';
     if (!silencieux) rapporter(true);
   }
