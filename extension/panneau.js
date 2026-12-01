@@ -97,8 +97,10 @@
     $('#deux-langues').setAttribute('aria-checked', String(!!reglages.deuxLangues));
     if (!cible) {
       texte.textContent = pageInterdite ? 'Page fermée aux extensions' : 'Aucune vidéo';
-      $('#vide-titre').textContent = pageInterdite ? 'Chrome ne laisse pas les extensions agir sur cette page.' : 'Aucune vidéo trouvée sur cette page.';
-      $('#vide-texte').textContent = pageInterdite ? 'C’est le cas des pages de Chrome et de la boutique d’extensions.' : 'Lance la vidéo, puis rouvre ce panneau.';
+      // Le nom du navigateur où l'on est (vu le 1er déc. : « Chrome ne laisse pas… » s'affichait dans Firefox)
+      const nav = /Firefox\//.test(navigator.userAgent) ? 'Firefox' : /Edg\//.test(navigator.userAgent) ? 'Edge' : 'Chrome';
+      $('#vide-titre').textContent = pageInterdite ? nav + ' ne laisse pas les extensions agir sur cette page.' : 'Aucune vidéo trouvée sur cette page.';
+      $('#vide-texte').textContent = pageInterdite ? 'C’est le cas des pages de ' + nav + ' et de la boutique d’extensions.' : 'Lance la vidéo, puis rouvre ce panneau.';
       $('#vide').hidden = false; $('#reglages').hidden = true;
       inter.disabled = true; inter.setAttribute('aria-checked', 'false');
       return;

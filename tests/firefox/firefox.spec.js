@@ -153,6 +153,19 @@ test('Firefox : vidéo qu’on ne peut pas lire d’avance, avec une clé Groq :
   });
 });
 
+// Vu le 1er déc. dans son Firefox : sur une page interne, le panneau disait « Chrome ne laisse pas les extensions… »
+test('Firefox : page fermée aux extensions : le panneau nomme Firefox, pas Chrome', async () => {
+  // Domaine interdit aux extensions, comme la boutique de Firefox (dans le Firefox de test, l'accès système du pilote
+  // ouvre même about:robots aux extensions) : ici, la page de test
+  await avecFirefox(async (ff) => {
+    await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm');
+    const tab = await ff.attendre(() => ff.executer(ff.outil, async () => ((await browser.tabs.query({})).find((x) => (x.url || '').includes('/pages/video.html')) || {}).id), { message: 'onglet de la page' });
+    const panneau = await ff.onglet(`moz-extension://${UUID}/panneau.html?onglet=${tab}`);
+    const vue = await ff.attendre(() => ff.executer(panneau, () => (document.querySelector('#vide').hidden ? null : [document.querySelector('#texte-video').textContent, document.querySelector('#vide-titre').textContent, document.querySelector('#vide-texte').textContent])), { message: 'panneau' });
+    expect(vue).toEqual(['Page fermée aux extensions', 'Firefox ne laisse pas les extensions agir sur cette page.', 'C’est le cas des pages de Firefox et de la boutique d’extensions.']);
+  }, { 'extensions.webextensions.restrictedDomains': '127.0.0.1' });
+});
+
 test('Firefox : sans clé ni fichier, rien ne s’allume pour rien ; le panneau propose la clé au lieu de l’écoute gratuite', async () => {
   await avecFirefox(async (ff) => {
     const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
