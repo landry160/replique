@@ -1108,6 +1108,9 @@
       }
       const seq = x.seq;
       if (Date.now() < this.pauseJusqua) { this.pret(seq, [], fin); return; }   // Groq a demandé d'attendre
+      // Relais : la pré-écoute qu'il couvre passe d'abord ; tant qu'elle a une demande chez Groq, il ne demande rien (au
+      // démarrage, elle envoie beaucoup de petits morceaux : le relais la ralentissait, mesuré le 1er déc. sur Video.js)
+      if (this.discret && C.pre && !C.pre.arrete && C.pre.enVol > 0) { this.journal.cedes = (this.journal.cedes || 0) + 1; this.pret(seq, [], fin); return; }
       if (this.enVol >= (this.discret ? 1 : 2)) {   // le plus récent attend son tour ; celui qui attendait est oublié (relais : un à la fois)
         if (this.enAttente) { this.journal.perimes++; this.pret(this.enAttente.seq, [], this.enAttente.fin); }
         this.enAttente = x;
