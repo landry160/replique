@@ -32,4 +32,31 @@
     res.sort((a, b) => a.debut - b.debut);
     return res;
   };
+
+  // Sous-titres du lecteur YouTube (demande du 2 déc.) : format « json3 » ({ events: [{ tStartMs, dDurationMs, segs }] }),
+  // ou « srv3 » / l'ancien format XML (<p t= d=>, <text start= dur=>). Une ligne qui en continue une autre (aAppend, des
+  // sous-titres automatiques) est ignorée ; une réplique qui déborde sur la suivante s'arrête où celle-ci commence.
+  STP.lireSousTitresYouTube = function (texte) {
+    const res = [];
+    const ajouter = (debut, duree, t) => {
+      t = String(t || '').replace(/​/g, '').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/[ \t]+/g, ' ').trim();
+      if (t && isFinite(debut) && isFinite(duree) && duree > 0) res.push({ debut, fin: debut + duree, texte: t });
+    };
+    const brut = String(texte || '').trim();
+    if (brut.startsWith('{')) {
+      let j = null;
+      try { j = JSON.parse(brut); } catch (e) { return []; }
+      for (const e of (j && j.events) || []) {
+        if (!e || !Array.isArray(e.segs) || e.aAppend) continue;
+        ajouter((e.tStartMs || 0) / 1000, (e.dDurationMs || 0) / 1000, e.segs.map((x) => (x && x.utf8) || '').join(''));
+      }
+    } else if (brut.startsWith('<') && typeof DOMParser === 'function') {
+      const doc = new DOMParser().parseFromString(brut, 'text/xml');
+      for (const p of doc.querySelectorAll('p')) ajouter(+p.getAttribute('t') / 1000, +p.getAttribute('d') / 1000, p.textContent);
+      for (const p of doc.querySelectorAll('text')) ajouter(+p.getAttribute('start'), +p.getAttribute('dur'), p.textContent);
+    }
+    res.sort((a, b) => a.debut - b.debut);
+    for (let i = 0; i + 1 < res.length; i++) if (res[i].fin > res[i + 1].debut) res[i].fin = Math.max(res[i].debut + 0.2, res[i + 1].debut);
+    return res;
+  };
 })(globalThis);

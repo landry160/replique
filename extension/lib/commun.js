@@ -74,6 +74,22 @@
     return [{ debut: reps[0].debut, fin: reps[reps.length - 1].fin, texte, autreLangue: code || '?', mots: [] }];
   };
 
+  // Sous-titres du lecteur YouTube (demande du 2 déc.) : quelle piste prendre ? Seulement celles du créateur (les
+  // sous-titres automatiques de YouTube font moins bien que Whisper : sans elles, l'IA de Réplique écoute comme avant).
+  // D'abord une piste dans la langue des sous-titres ; sinon une piste du créateur (l'anglais ou le français d'abord)
+  // que YouTube traduit lui-même dans cette langue. pistes : [{ lang, asr, traduisible }] ; rend { lang, tlang, nom } ou null.
+  STP.choisirPisteYouTube = function (pistes, langueSous) {
+    const vers = langueSous === 'en' ? 'en' : 'fr';
+    const createur = (pistes || []).filter((p) => p && p.lang && !p.asr);
+    const court = (l) => String(l).toLowerCase().split('-')[0];
+    const exacte = createur.find((p) => court(p.lang) === vers);
+    const nom = (l) => STP.nomLangue(court(l), vers) || l;
+    if (exacte) return { lang: exacte.lang, tlang: null, nom: vers === 'en' ? 'YouTube: ' + nom(exacte.lang) + ' (creator)' : 'YouTube : ' + nom(exacte.lang) + ' (créateur)' };
+    const source = createur.find((p) => ['en', 'fr'].includes(court(p.lang)) && p.traduisible !== false) || createur.find((p) => p.traduisible !== false);
+    if (!source) return null;
+    return { lang: source.lang, tlang: vers, nom: vers === 'en' ? 'YouTube: ' + nom(source.lang) + ' translated by YouTube' : 'YouTube : ' + nom(source.lang) + ' traduit par YouTube' };
+  };
+
   // Code de langue pour la reconnaissance vocale gratuite de Chrome
   STP.codeReconnaissance = (l) => (l === 'fr' ? 'fr-FR' : 'en-US');
 

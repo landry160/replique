@@ -417,3 +417,22 @@ test('Firefox : page cachée derrière un autre onglet : la piste que lit la pet
     expect(vus.some((x) => /^Réplique entendue \d+\.$/.test(x.texte))).toBe(true);
   });
 });
+
+// Demande du 2 déc. : les sous-titres que YouTube a déjà (ceux du créateur). Reproduction du lecteur (pages/youtube.html)
+// et faux /api/timedtext : le vrai YouTube ne les donne jamais à un navigateur piloté par des tests.
+test('Firefox : YouTube, sous-titres du créateur traduits par YouTube : pris tels quels, sans IA ; le lecteur est remis comme avant', async () => {
+  await fetch(BASE + '/__journal?vider=1');
+  await avecFirefox(async (ff) => {
+    const video = await ff.onglet(BASE + '/pages/youtube.html?pistes=en');
+    await ff.attendre(() => envoyer(ff, '/pages/youtube.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    await envoyer(ff, '/pages/youtube.html', { type: 'appliquer', reglages: { actif: true, source: 'auto', langueSous: 'fr' } });
+    const e = await ff.attendre(async () => { const x = await envoyer(ff, '/pages/youtube.html', { type: 'etat?' }); return x && x.mode === 'fichier' ? x : null; }, { message: 'sous-titres de YouTube' });
+    expect(e.message).toBe('Sous-titres de YouTube : anglais traduit par YouTube (16 répliques)');
+    await allerA(ff, video, 5.6);
+    await ff.attendre(async () => (await texteAffiche(ff, video)) === '(fr) Anywhere. Even without a file.', { message: 'réplique traduite à l’écran' });
+    const lecteur = await ff.executer(video, () => { const mp = document.getElementById('movie_player'), t = mp.getOption('captions', 'track'); return { allume: !!(t && t.languageCode), collant: localStorage.getItem('yt-player-sticky-caption') }; });
+    expect(lecteur).toEqual({ allume: false, collant: null });
+    const journal = await (await fetch(BASE + '/__journal')).json();
+    expect(journal.filter((j) => j.type === 'timedtext').map((j) => [j.lang, j.tlang, j.pot])).toEqual([['en', 'fr', true]]);
+  });
+});

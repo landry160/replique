@@ -1933,6 +1933,58 @@
   }
 
   // ---------- Trouver le fichier tout seul (OpenSubtitles) ----------
+  // ---------- Les sous-titres du lecteur YouTube (demande du 2 déc.) ----------
+  // Une vidéo qui a ses sous-titres faits par le créateur : Réplique les prend (exacts, instantanés, gratuits), dans la
+  // langue choisie ou traduits par YouTube. Le script de la page (crochet-page.js) les obtient du lecteur lui-même.
+  const YT = { port: null, attentes: [], recus: new Map(), dernier: null };
+  function canalYouTube() {
+    if (YT.port) return YT.port;
+    const canal = new MessageChannel();
+    YT.port = canal.port1;
+    canal.port1.onmessage = (e) => {
+      const d = e.data;
+      if (!d || typeof d.kind !== 'string') return;
+      if (d.kind === 'piste' && typeof d.texte === 'string' && d.lang) YT.recus.set([d.v, d.lang, d.tlang || ''].join('|'), d.texte);
+      YT.attentes = YT.attentes.filter((a) => { if (a.veut(d)) { a.ok(d); return false; } return true; });
+    };
+    try { window.postMessage({ __soustitres: 'youtube' }, '*', [canal.port2]); } catch (e) { /* rien */ }
+    return YT.port;
+  }
+  const attendreYouTube = (veut, ms) => new Promise((ok) => {
+    const a = { veut, ok: (d) => { clearTimeout(a.t); ok(d); } };
+    a.t = setTimeout(() => { YT.attentes = YT.attentes.filter((x) => x !== a); ok(null); }, ms);
+    YT.attentes.push(a);
+  });
+  async function chercherYouTube(v, jeton) {
+    if (!document.getElementById('movie_player')) return false;   // pas un lecteur YouTube
+    const port = canalYouTube();
+    const reponse = attendreYouTube((d) => d.kind === 'pistes', 2500);
+    port.postMessage({ kind: 'pistes' });
+    const info = await reponse;
+    if (jeton !== C.jeton || !info || !info.v || !info.pistes.length) { YT.dernier = info ? { v: info.v, pistes: info.pistes.length, choix: null } : { aucunLecteur: true }; return false; }
+    const choix = STP.choisirPisteYouTube(info.pistes, reglages.langueSous);
+    YT.dernier = { v: info.v, pistes: info.pistes.length, choix };
+    if (!choix) return false;
+    const cle = [info.v, choix.lang, choix.tlang || ''].join('|');
+    let texte = YT.recus.get(cle);
+    if (!texte) {
+      etat('info', 'Sous-titres de YouTube…', false);
+      const recue = attendreYouTube((d) => (d.kind === 'piste' && [d.v, d.lang, d.tlang || ''].join('|') === cle) || d.kind === 'echec', 9000);
+      port.postMessage({ kind: 'charger', lang: choix.lang, tlang: choix.tlang });
+      const d = await recue;
+      texte = d && d.kind === 'piste' ? d.texte : null;
+      if (d && d.kind === 'echec') YT.dernier.echec = d.raison;
+    }
+    if (jeton !== C.jeton) return false;
+    const liste = texte ? STP.lireSousTitresYouTube(texte) : [];
+    YT.dernier.repliques = liste.length;
+    if (liste.length < 2) return false;   // vide (refusé par YouTube) : l'IA écoute, comme avant
+    C.fichier = { nom: choix.nom, repliques: new STP.Repliques(liste), youtube: { v: info.v, src: v.currentSrc, langue: reglages.langueSous } };
+    reglages = { ...reglages, decalage: 0 };
+    demarrer();
+    return true;
+  }
+
   // Demande du 25 nov. : « trouver le .srt tout seul ». D'après le titre de la page, pour une vidéo longue (film,
   // épisode). Le recalage sur la voix dit si c'est le bon : sinon le suivant (trois au plus), puis l'IA prend le relais.
   // État de la recherche : cherche → trouve | ecarte (on passe au suivant) | rien | aucun-bon | quota | cle | reseau
@@ -2000,10 +2052,13 @@
     C.dernierTexte = null;
     arreterLive();
     // Un fichier trouvé tout seul (ou retrouvé) vaut pour sa vidéo et sa langue ; une autre vidéo (épisode suivant) a le sien
-    const lie = C.fichier && (C.fichier.trouve || C.fichier.souvenir);
+    const lie = C.fichier && (C.fichier.trouve || C.fichier.souvenir || C.fichier.youtube);
     if (lie && (lie.src !== v.currentSrc || lie.langue !== reglages.langueSous)) { arreterRecalage(); C.fichier = null; }
     // Pas de fichier : celui qu'on avait pour ce film (déjà vu), sinon le chercher sur OpenSubtitles
     if (reglages.source !== 'ia' && !C.fichier && await retrouverFichier(v, jeton)) return;
+    if (jeton !== C.jeton) return;
+    // Les sous-titres du créateur sur YouTube, puis un fichier d'OpenSubtitles
+    if (reglages.source === 'auto' && !C.fichier && await chercherYouTube(v, jeton)) return;
     if (jeton !== C.jeton) return;
     if (reglages.source === 'auto' && !C.fichier && cleOS && await chercherFichier(v, jeton)) return;
     if (jeton !== C.jeton) return;
@@ -2014,8 +2069,9 @@
       lancerBoucle();
       if (C.fichier) {
         etat('ok', C.fichier.souvenir ? 'Retrouvé : ' + C.fichier.nom + ' (décalage ' + signe(+reglages.decalage || 0) + ')'
+          : C.fichier.youtube ? 'Sous-titres de ' + C.fichier.nom + ' (' + C.fichier.repliques.taille + ' répliques)'
           : (C.fichier.trouve ? 'Trouvé sur OpenSubtitles : ' : 'Fichier : ') + C.fichier.nom + ' (' + C.fichier.repliques.taille + ' répliques)');
-        lancerRecalage(v);
+        if (!C.fichier.youtube) lancerRecalage(v);   // ceux de YouTube sont déjà calés sur la vidéo
       }
       else etat('info', 'Dépose un fichier .srt ou .vtt sur la vidéo, ou choisis-le dans le panneau.');
       return;
@@ -2242,6 +2298,7 @@
       langueFilm: langueDuFilm(), langueEntendue: C.langueEntendue, votes: { ...C.votesLangue },
       fichier: f ? { repliques: f.repliques.taille, echelle: f.echelle || 1, decalage: +reglages.decalage || 0, trouve: !!f.trouve, souvenir: !!f.souvenir, memorise: !!f.memorise } : null,
       recalage: C.recalage ? C.recalage.debogage() : null,
+      youtube: YT.dernier ? { pistes: YT.dernier.pistes, choix: YT.dernier.choix, repliques: YT.dernier.repliques, echec: YT.dernier.echec, aucunLecteur: YT.dernier.aucunLecteur } : null,
       recherche: r ? { etat: r.etat, essais: r.essais, annee: !!r.titre.annee, episode: !!r.titre.saison } : null,
       preEcoute: C.pre ? (({ bonjour, pcmRecu, enVol, journal, fiches, avance, couverts, suites }) => ({ bonjour, pcmRecu, enVol, journal, fiches: fiches.map((x) => ({ mime: x.mime, etat: x.etat, codec: x.codec })), avance, couverts: couverts.length,
         // où est le son décodé, comparé à la vidéo (temps) : du son « dans le passé » n'est jamais envoyé
@@ -2308,7 +2365,7 @@
             repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null, ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}) })),
             pre: C.pre ? C.pre.debogage() : null, secours: !!C.secours, message: C.message, ton: C.ton,
             direct: C.secours instanceof EcouteDirecte ? C.secours.debogage() : null,
-            pip: C.pip ? C.pip.debogage() : null, visible: document.visibilityState,
+            pip: C.pip ? C.pip.debogage() : null, visible: document.visibilityState, youtube: YT.dernier,
             langueFilm: langueDuFilm(), langueEntendue: C.langueEntendue, titreVu: C.titre, reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
             zoneBas: C.affichage ? C.affichage.zone.style.paddingBottom : null, styleBoite: C.affichage ? C.affichage.boite.className : null,
             ponctuation: C.live ? { ...C.live.ponctuation } : null,

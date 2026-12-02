@@ -1,7 +1,7 @@
 // Serveur de test : pages, médias, hls.js, fichiers de l'extension, et une imitation de l'API de Groq.
 // Deux adresses = deux sites différents : http://127.0.0.1:4791 et http://localhost:4791.
 import http from 'node:http';
-import { createReadStream, statSync, existsSync } from 'node:fs';
+import { createReadStream, statSync, existsSync, readFileSync } from 'node:fs';
 import { join, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHmac } from 'node:crypto';
@@ -323,6 +323,28 @@ async function fauxMozilla(req, res, chemin) {
   json(res, 404, { detail: 'Not found.' });
 }
 
+// Faux YouTube (sous-titres du lecteur, 2 déc.) : comme le vrai, une réponse VIDE sans le jeton « pot » du lecteur. Le
+// texte vient de film.srt (l'anglais du créateur) ; autre langue : « [es] … » ; traduit par YouTube (tlang) : « (fr) … » ;
+// automatiques (kind=asr) : en minuscules, sans ponctuation. Format json3, comme le lecteur le demande.
+function fauxTimedtext(res, url) {
+  const q = url.searchParams, lang = q.get('lang'), tlang = q.get('tlang'), asr = q.get('kind') === 'asr', pot = !!q.get('pot');
+  journal.push({ type: 'timedtext', quand: Date.now(), lang, tlang, asr, pot, fmt: q.get('fmt') });
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+  if (!pot) { res.end(''); return; }
+  const blocs = readFileSync(join(ici, 'medias', 'film.srt'), 'utf8').trim().split(/\r?\n\r?\n/);
+  const sec = (x) => { const [h, m, s2] = x.trim().replace(',', '.').split(':'); return +h * 3600 + +m * 60 + +s2; };
+  const events = blocs.map((b) => {
+    const [, temps, ...texte] = b.split(/\r?\n/);
+    const [d, fi] = temps.split('-->').map(sec);
+    let t = texte.join('\n');
+    if (asr) t = t.toLowerCase().replace(/[.,!?]/g, '');
+    if (lang !== 'en') t = '[' + lang + '] ' + t;
+    if (tlang) t = '(' + tlang + ') ' + t;
+    return { tStartMs: Math.round(d * 1000), dDurationMs: Math.round((fi - d) * 1000), segs: [{ utf8: t }] };
+  });
+  res.end(JSON.stringify({ wireMagic: 'pb3', events: [{ tStartMs: 0, dDurationMs: 1, id: 1 }, ...events] }));
+}
+
 export function demarrer(port = PORT) {
   const serveur = http.createServer(async (req, res) => {
     try {
@@ -334,6 +356,7 @@ export function demarrer(port = PORT) {
       if (/^\/groq(-nn|-en|-intro-en|-lent|-limite|-desordre|-yo)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
       if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
+      if (chemin === '/api/timedtext') { fauxTimedtext(res, url); return; }
       if (chemin === '/__amo' && req.method === 'POST') { amo = { rejet: false, refus: false, envois: {}, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/amo/')) { await fauxMozilla(req, res, chemin); return; }
       // Faux GitHub (dépôt public) : « dernière version » renvoie vers la page de la version ; le journal note si une

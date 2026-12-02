@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Lecteur à la YouTube</title>
+<!-- Reproduction du lecteur YouTube (2 déc.) : le vrai YouTube ne donne ses sous-titres qu'à son propre lecteur (jeton
+     « pot » ; sans lui, réponse vide), et jamais à un navigateur piloté par des tests (vu le 2 déc. : vide même pour son
+     lecteur). Cette page imite ce qu'en utilise Réplique : #movie_player et son API (getPlayerResponse, loadModule,
+     unloadModule, getOption, setOption), le conteneur de sous-titres, le choix retenu (localStorage), et des demandes
+     /api/timedtext avec le jeton (sans lui, le serveur de test répond vide, comme YouTube).
+     ?pistes=en,a.en,es : les pistes de la vidéo (a. = automatiques) ; ?xhr=1 : le lecteur demande par XMLHttpRequest ;
+     ?cc=en : les sous-titres de YouTube sont déjà allumés (choix de la personne). -->
+<style>
+  body { margin: 0; background: #0f0f0f; color: #eee; font-family: system-ui, sans-serif; }
+  #movie_player { position: relative; width: 640px; height: 360px; margin: 20px; background: #000; }
+  #movie_player video { width: 100%; height: 100%; display: block; }
+  .ytp-caption-window-container { position: absolute; left: 0; right: 0; bottom: 30px; text-align: center; pointer-events: none; }
+  .caption-visual-line { display: inline-block; background: rgba(8,8,8,.75); color: #fff; font-size: 20px; padding: 2px 6px; }
+</style>
+<div id="movie_player"><video id="v" playsinline muted src="/medias/film.webm"></video><div id="ytp-caption-window-container" class="ytp-caption-window-container"></div></div>
+<script>
+  const p = new URLSearchParams(location.search);
+  const VID = 'film1234567';
+  const pistes = (p.get('pistes') || 'en').split(',').filter(Boolean).map((x) => ({ languageCode: x.replace(/^a\./, ''), kind: x.startsWith('a.') ? 'asr' : undefined, vssId: (x.startsWith('a.') ? 'a.' : '.') + x.replace(/^a\./, ''), isTranslatable: true, name: { simpleText: x } }));
+  const mp = document.getElementById('movie_player'), v = document.getElementById('v'), boite = document.getElementById('ytp-caption-window-container');
+  let module = false, piste = {}, cues = [];
+  window.__demandes = [];   // ce que le lecteur a demandé (pour les tests)
+  mp.getPlayerResponse = () => ({ videoDetails: { videoId: VID }, captions: { playerCaptionsTracklistRenderer: { captionTracks: pistes.map((t) => ({ ...t, baseUrl: '/api/timedtext?v=' + VID + '&lang=' + t.languageCode + (t.kind ? '&kind=asr' : '') })) } } });
+  mp.loadModule = (m) => { if (m === 'captions' && !module) { module = true; } };
+  mp.unloadModule = (m) => { if (m === 'captions') { module = false; piste = {}; cues = []; boite.replaceChildren(); } };
+  mp.getOption = (m, k) => (m !== 'captions' || !module ? undefined : k === 'tracklist' ? pistes.map((t) => ({ ...t })) : k === 'track' ? piste : undefined);
+  mp.setOption = (m, k, val) => {
+    if (m !== 'captions' || k !== 'track' || !module) return;
+    piste = val || {};
+    if (!piste.languageCode) { cues = []; boite.replaceChildren(); return; }
+    localStorage.setItem('yt-player-sticky-caption', JSON.stringify({ data: piste.languageCode }));
+    const tl = piste.translationLanguage && piste.translationLanguage.languageCode;
+    const url = '/api/timedtext?v=' + VID + '&lang=' + piste.languageCode + (piste.kind === 'asr' ? '&kind=asr' : '') + (tl ? '&tlang=' + tl : '') + '&fmt=json3' + (p.get('sansjeton') === '1' ? '' : '&potc=1&pot=jeton-du-lecteur');
+    window.__demandes.push(url);
+    const fini = (t) => { try { cues = JSON.parse(t).events || []; } catch (e) { cues = []; } };
+    if (p.get('xhr') === '1') { const x = new XMLHttpRequest(); x.open('GET', url); x.onload = () => fini(x.responseText); x.send(); }
+    else fetch(url).then((r) => r.text()).then(fini);
+  };
+  // Les sous-titres de YouTube à l'écran, comme le vrai lecteur
+  v.addEventListener('timeupdate', () => {
+    const ms = v.currentTime * 1000, e = cues.find((c) => c.segs && ms >= c.tStartMs && ms < c.tStartMs + c.dDurationMs);
+    const t = e ? e.segs.map((s) => s.utf8).join('') : '';
+    if (boite.textContent === t) return;
+    boite.replaceChildren(...(t ? [Object.assign(document.createElement('div'), { className: 'captions-text' })] : []));
+    if (t) { const s = document.createElement('span'); s.className = 'caption-visual-line'; s.textContent = t; boite.firstChild.appendChild(s); }
+  });
+  if (p.get('cc')) { mp.loadModule('captions'); mp.setOption('captions', 'track', { languageCode: p.get('cc') }); }
+</script>

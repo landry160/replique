@@ -175,3 +175,124 @@
     return p;
   };
 })();
+
+// Sous-titres du lecteur YouTube (demande du 2 déc.) : quand la vidéo a les siens (faits par le créateur), ils sont exacts,
+// instantanés et gratuits. Mais YouTube ne les donne plus qu'à son propre lecteur (un jeton « pot » contre les robots :
+// demandés sans lui, ils arrivent vides, vu le 2 déc.). Ce script garde donc une copie de ce que le lecteur reçoit, et,
+// à la demande de l'extension, fait charger au lecteur la piste voulue (traduite par YouTube au besoin), cachée, puis
+// remet le lecteur comme avant : sous-titres de YouTube éteints s'ils l'étaient, et son choix retenu inchangé.
+// Rien ne sort de la page : la copie ne va qu'au script de l'extension du même onglet.
+(() => {
+  'use strict';
+  if (window.__stpYouTube) return;
+  // Seulement sur YouTube (et les pages de test de l'ordinateur) : rien à faire ailleurs
+  if (!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname) && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  Object.defineProperty(window, '__stpYouTube', { value: true });
+  let port = null, attente = null;
+  const gardees = [];   // reçues avant que l'extension soit là (sous-titres de YouTube déjà allumés au chargement)
+  const COLLANT = 'yt-player-sticky-caption';   // le choix de sous-titres que YouTube retient d'une vidéo à l'autre
+  const lecteur = () => { const mp = document.getElementById('movie_player'); return mp && typeof mp.getPlayerResponse === 'function' ? mp : null; };
+  const param = (url, k) => { try { return new URL(url, location.href).searchParams.get(k); } catch (e) { return null; } };
+  const envoyer = (m) => { if (!port) return; try { port.postMessage(m); } catch (e) { port = null; } };
+
+  const remettre = () => {
+    const a = attente;
+    if (!a) return;
+    attente = null;
+    clearTimeout(a.minuterie);
+    try {
+      const mp = lecteur();
+      if (mp && !a.etaitAllume) { if (typeof mp.unloadModule === 'function') mp.unloadModule('captions'); else mp.setOption('captions', 'track', {}); }
+      else if (mp && a.avant) mp.setOption('captions', 'track', a.avant);   // la piste qu'avait le lecteur (vu le 2 déc. : YouTube en allume parfois une seul)
+      if (a.collant === null) localStorage.removeItem(COLLANT); else localStorage.setItem(COLLANT, a.collant);
+    } catch (e) { /* rien */ }
+    if (a.style) a.style.remove();
+  };
+
+  const recu = (url, texte) => {
+    if (!/\/api\/timedtext/.test(url) || !texte) return;
+    const m = { kind: 'piste', v: param(url, 'v'), lang: param(url, 'lang'), tlang: param(url, 'tlang'), asr: param(url, 'kind') === 'asr', texte: String(texte).slice(0, 4e6) };
+    if (port) envoyer(m); else { gardees.push(m); if (gardees.length > 4) gardees.shift(); }
+    if (attente && m.lang === attente.lang && (m.tlang || null) === (attente.tlang || null)) remettre();
+  };
+
+  // Ce que reçoit le lecteur, par fetch ou par XMLHttpRequest
+  const f0 = window.fetch;
+  if (typeof f0 === 'function') {
+    window.fetch = function (entree) {
+      const p = f0.apply(this, arguments);
+      try {
+        const url = typeof entree === 'string' ? entree : (entree && entree.url) || String(entree);
+        if (/\/api\/timedtext/.test(url)) p.then((r) => { if (r && r.ok) r.clone().text().then((t) => recu(url, t), () => {}); }, () => {});
+      } catch (e) { /* jamais gêner la page */ }
+      return p;
+    };
+  }
+  const X = window.XMLHttpRequest;
+  if (X && X.prototype.open) {
+    const ouvrir = X.prototype.open;
+    X.prototype.open = function (methode, url) {
+      try {
+        const u = String(url);
+        if (/\/api\/timedtext/.test(u)) {
+          this.addEventListener('load', () => {
+            try {
+              if (this.status !== 200) return;
+              const t = this.responseType === '' || this.responseType === 'text' ? this.responseText
+                : this.responseType === 'arraybuffer' ? new TextDecoder().decode(this.response)
+                  : this.responseType === 'json' ? JSON.stringify(this.response) : null;
+              recu(u, t);
+            } catch (e) { /* rien */ }
+          });
+        }
+      } catch (e) { /* jamais gêner la page */ }
+      return ouvrir.apply(this, arguments);
+    };
+  }
+
+  // Demandes de l'extension
+  const surDemande = (d) => {
+    if (!d) return;
+    const mp = lecteur();
+    if (d.kind === 'pistes') {
+      let r = null;
+      try { r = mp && mp.getPlayerResponse(); } catch (e) { /* rien */ }
+      const pistes = (r && r.captions && r.captions.playerCaptionsTracklistRenderer && r.captions.playerCaptionsTracklistRenderer.captionTracks) || [];
+      envoyer({ kind: 'pistes', v: (r && r.videoDetails && r.videoDetails.videoId) || null, lecteur: !!mp,
+        pistes: pistes.map((t) => ({ lang: t.languageCode, asr: t.kind === 'asr', traduisible: t.isTranslatable !== false })) });
+      return;
+    }
+    if (d.kind === 'charger' && mp && !attente) {
+      let etaitAllume = false, collant = null, avant = null;
+      try { const t = mp.getOption('captions', 'track'); etaitAllume = !!(t && t.languageCode); if (etaitAllume) avant = { ...t }; } catch (e) { /* module pas chargé : éteints */ }
+      try { collant = localStorage.getItem(COLLANT); } catch (e) { /* rien */ }
+      let style = null;
+      if (!etaitAllume) {   // les sous-titres de YouTube ne se montrent pas pendant ce temps
+        style = document.createElement('style');
+        style.textContent = '#movie_player .ytp-caption-window-container{visibility:hidden !important}';
+        (document.head || document.documentElement).appendChild(style);
+      }
+      attente = { lang: d.lang, tlang: d.tlang || null, etaitAllume, avant, collant, style, minuterie: setTimeout(remettre, 10000) };
+      try {
+        if (typeof mp.loadModule === 'function') mp.loadModule('captions');
+        const liste = mp.getOption('captions', 'tracklist') || [];
+        const t = liste.find((x) => x && x.languageCode === d.lang && x.kind !== 'asr') || { languageCode: d.lang };
+        // Traduite par YouTube : la forme que le lecteur se donne lui-même (vu le 2 déc. : { languageCode, languageName })
+        let nom = d.tlang;
+        try { nom = new Intl.DisplayNames([d.tlang], { type: 'language' }).of(d.tlang) || d.tlang; nom = nom.charAt(0).toUpperCase() + nom.slice(1); } catch (e) { /* rien */ }
+        mp.setOption('captions', 'track', d.tlang ? { ...t, translationLanguage: { languageCode: d.tlang, languageName: nom } } : t);
+      } catch (e) { remettre(); envoyer({ kind: 'echec', raison: String(e && e.message || e).slice(0, 200) }); }
+    }
+  };
+
+  // Poignée de main : un canal à part, caché aux scripts de la page
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || !e.data || e.data.__soustitres !== 'youtube' || !e.ports || !e.ports[0]) return;
+    e.stopImmediatePropagation();
+    if (port) try { port.close(); } catch (err) { /* rien */ }
+    port = e.ports[0];
+    port.onmessage = (ev) => surDemande(ev.data);
+    envoyer({ kind: 'bonjour' });
+    while (gardees.length) envoyer(gardees.shift());
+  }, true);
+})();
