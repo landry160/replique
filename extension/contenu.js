@@ -576,6 +576,13 @@
   // de requestAnimationFrame, et la piste que lit la petite fenêtre ne changeait plus : un minuteur prend le relais
   // tant que la page est cachée (un onglet qui joue du son n'est pas ralenti par Firefox).
   if (firefox) setInterval(() => { if (document.hidden && C.boucle) { cancelAnimationFrame(C.boucle); boucle(); } }, 200);
+  // Extension désactivée ou retirée (chrome://extensions) : Chrome laisse tourner ce script, coupé de l'extension. Tout
+  // ce qu'il a posé s'en va : sous-titres, piste, copie de la petite fenêtre (la vraie vidéo y revient, sans bande).
+  const surveillance = setInterval(() => {
+    if (vivante()) return;
+    clearInterval(surveillance);
+    try { arreter(true); } catch (e) { /* rien */ }
+  }, 1000);
 
   // ---------- La petite fenêtre (image dans l'image) : les sous-titres y vont aussi (demande du 30 nov.) ----------
   // La petite fenêtre de Chrome ne montre que l'image de la vidéo : rien de ce qu'une extension pose par-dessus. Quand la
@@ -725,6 +732,16 @@
       }
       g.fillStyle = couleur;
       for (const x of lignes) { g.fillText(x, l / 2, y, l * 0.94); y += pas; }
+    }
+    // Réplique éteinte (ou l'extension désactivée) pendant la petite fenêtre : la vraie vidéo y reprend sa place, sans
+    // la bande (question du 2 déc.). Chrome permet l'échange sans nouveau clic, puisqu'une petite fenêtre est ouverte.
+    async rendre() {
+      if (!this.actif) return;
+      this.copie.removeEventListener('pause', this.surPauseCopie); this.copie.removeEventListener('play', this.surLectureCopie);
+      if (document.pictureInPictureElement === this.copie) {
+        try { await this.video.requestPictureInPicture(); } catch (e) { /* refusée : la petite fenêtre se ferme */ }
+      }
+      this.fermer();
     }
     fermer() {
       if (!this.actif) return;
@@ -2026,6 +2043,7 @@
     C.dernierTexte = null;
     if (C.affichage) { C.affichage.detruire(); C.affichage = null; }
     try { texteFirefox.quitter(); } catch (e) { /* arrêt pendant le chargement du script */ }
+    if (C.pip) C.pip.rendre();
     C.message = ''; C.ton = 'info';
     if (!silencieux) rapporter(true);
   }

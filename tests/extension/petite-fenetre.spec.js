@@ -75,3 +75,31 @@ test('Petite fenêtre : la copie suit la vidéo image par image ; pause et lectu
   await expect.poll(async () => (await envoyer(fond, onglet, { type: 'debogage' })).pip).toBeNull();
   expect(await page.evaluate(() => document.querySelectorAll('video').length)).toBe(1);
 });
+
+// Question du 2 déc. : « si je désactive l'extension, est-ce que ça doit enlever la barre noire et tout ? » Oui : Réplique
+// éteinte, la vraie vidéo reprend sa place dans la petite fenêtre, sans bande, et continue de jouer.
+test('Petite fenêtre : Réplique éteinte pendant la petite fenêtre : la vraie vidéo y revient, sans bande, et joue toujours', async ({ page, fond }) => {
+  test.setTimeout(90_000);
+  const onglet = await ouvrir(page, fond);
+  await page.evaluate(() => document.querySelector('#v').play());
+  await page.evaluate(() => document.querySelector('#v').requestPictureInPicture());
+  await expect.poll(async () => (await fenetre(page)).copie, { timeout: 10_000 }).toBe(true);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: false } });
+  await expect.poll(async () => (await fenetre(page)), { timeout: 10_000 }).toEqual({ originale: true });
+  expect(await page.evaluate(() => ({ videos: document.querySelectorAll('video').length, lecture: !document.querySelector('#v').paused }))).toEqual({ videos: 1, lecture: true });
+  expect((await envoyer(fond, onglet, { type: 'debogage' })).pip).toBeNull();
+});
+
+// Extension désactivée ou relancée (chrome://extensions, bouton « Relancer ») : Chrome laisse tourner l'ancien script
+// de la page, coupé de l'extension. Il retire tout ce qu'il a posé, et rend la petite fenêtre à la vraie vidéo.
+test('Petite fenêtre : extension coupée pendant la petite fenêtre : la vraie vidéo y revient, sans bande, et les sous-titres de la page partent', async ({ page, fond }) => {
+  test.setTimeout(90_000);
+  await ouvrir(page, fond);
+  await page.evaluate(() => document.querySelector('#v').play());
+  await page.evaluate(() => document.querySelector('#v').requestPictureInPicture());
+  await expect.poll(async () => (await fenetre(page)).copie, { timeout: 10_000 }).toBe(true);
+  expect(await page.evaluate(() => !!document.querySelector('stp-sous-titres'))).toBe(true);   // témoin
+  await fond.evaluate(() => chrome.runtime.reload()).catch(() => {});
+  await expect.poll(async () => (await fenetre(page)), { timeout: 15_000 }).toEqual({ originale: true });
+  await expect.poll(() => page.evaluate(() => ({ videos: document.querySelectorAll('video').length, sousTitres: !!document.querySelector('stp-sous-titres'), lecture: !document.querySelector('#v').paused })), { timeout: 5_000 }).toEqual({ videos: 1, sousTitres: false, lecture: true });
+});
