@@ -361,28 +361,59 @@ async function avecFirefoxMalgrePlantage(fn) {
 }
 
 // Demande du 30 nov. : sous-titres dans la petite fenêtre. Une écoute ouverte semble rendre ce plantage plus fréquent
-// (ci-dessus) : Réplique (ici : le recalage d'un fichier pendant la lecture) coupe ses écoutes juste avant, n'écoute
-// rien pendant la petite fenêtre, et reprend à sa sortie. (Pas de copie avec sous-titres dans Firefox.)
-test('Firefox : vidéo écoutée par Réplique qui entre dans la petite fenêtre : écoute coupée avant, rien pendant, reprise à la sortie', async () => {
+// (ci-dessus) : Réplique coupe ses écoutes juste avant que la petite fenêtre s'ouvre. Vu le 2 déc. dans son Firefox, sur
+// YouTube (écoute en direct) : l'écoute restait coupée jusqu'à la sortie, et la petite fenêtre restait sans sous-titres.
+// Elle reprend maintenant dès que la petite fenêtre est en place, et la petite fenêtre de Firefox reçoit les répliques.
+test('Firefox : écoute en direct et petite fenêtre demandée par le lecteur : coupée à l’ouverture, reprise dedans, la petite fenêtre reçoit les répliques', async () => {
   test.setTimeout(300_000);   // jusqu'à 3 essais si Firefox plante
   await avecFirefoxMalgrePlantage(async (ff) => {
+    await reglerStockage(ff, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
     const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
     await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
-    expect((await envoyer(ff, '/pages/video.html', { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');
+    expect((await envoyer(ff, '/pages/video.html', { type: 'appliquer', reglages: { actif: true, moteur: 'precis', langueFilm: 'en', langueSous: 'en' } })).mode).toBe('precis');
     await ff.executer(video, () => document.querySelector('video').play().then(() => true));
-    // Témoin : le recalage écoute la vidéo pendant la lecture (c'est ce qui figeait la page)
-    await ff.attendre(async () => { const d = await envoyer(ff, '/pages/video.html', { type: 'debogage' }); return d && d.recalage && d.recalage.source === 'lecture'; }, { delai: 20_000, message: 'recalage à l’écoute' });
+    // Témoin : l'écoute en direct tourne et affiche des répliques avant la petite fenêtre
+    await ff.attendre(async () => { const d = await envoyer(ff, '/pages/video.html', { type: 'debogage' }); return d && d.direct && d.direct.journal.affichees >= 2; }, { delai: 45_000, pas: 1000, message: 'écoute en direct' });
     const r = await ff.envoyer('script.evaluate', { expression: '(async () => { const v = document.querySelector("video"); window.__demande = "en cours"; v.requestPictureInPicture().then(() => { window.__demande = "ok"; }, (e) => { window.__demande = e.name; }); return true; })()', target: { context: video }, awaitPromise: true, userActivation: true });
     expect(r.type).toBe('success');
     expect(await ff.attendre(() => ff.executer(video, () => (window.__demande !== 'en cours' ? window.__demande : null)), { delai: 8_000, message: 'page vivante' })).toBe('ok');
-    for (let i = 0; i < 4; i++) {   // la page répond toujours, la vidéo avance
-      await new Promise((ok) => setTimeout(ok, 500));
-      expect(await ff.executer(video, () => !!document.pictureInPictureElement && !document.querySelector('video').paused)).toBe(true);
-    }
-    const pendant = await envoyer(ff, '/pages/video.html', { type: 'debogage' });
-    expect(pendant.recalage && pendant.recalage.source === 'lecture').toBeFalsy();   // rien n'écoute la vidéo pendant ce temps
-    expect(pendant.pip).toBeFalsy();
+    // À l'ouverture : plus rien n'écoute la vidéo
+    expect((await envoyer(ff, '/pages/video.html', { type: 'debogage' })).direct).toBeNull();
+    // Puis l'écoute reprend dans la petite fenêtre : une nouvelle réplique arrive sur la piste que lit Firefox…
+    const piste = () => ff.executer(video, () => { const v = document.querySelector('video'), p = [...v.textTracks].find((x) => x.label === 'Réplique'); return { pip: !!document.pictureInPictureElement, lecture: !v.paused, mode: p ? p.mode : null, actifs: p && p.activeCues ? [...p.activeCues].map((c) => c.text) : [] }; });
+    const vu = await ff.attendre(async () => { const x = await piste(); return x.actifs.some((t) => /^Réplique entendue \d+\.$/.test(t)) ? x : null; }, { delai: 25_000, pas: 250, message: 'réplique pendant la petite fenêtre' });
+    expect(vu).toMatchObject({ pip: true, lecture: true, mode: 'showing' });
+    // … et la petite fenêtre elle-même l'a reçue : Firefox y active son bouton de sous-titres
+    const arbre = await ff.envoyer('browsingContext.getTree', { 'moz:scope': 'chrome' });
+    const fenetre = arbre.contexts.find((c) => /pictureinpicture/.test(c.url));
+    expect(fenetre).toBeTruthy();
+    const bouton = await ff.envoyer('script.evaluate', { expression: 'document.getElementById("closed-caption").disabled', target: { context: fenetre.context }, awaitPromise: false });
+    expect(bouton.result.value).toBe(false);
     await ff.executer(video, () => document.exitPictureInPicture().then(() => true));
-    await ff.attendre(async () => { const d = await envoyer(ff, '/pages/video.html', { type: 'debogage' }); return d && d.recalage && d.recalage.source === 'lecture'; }, { delai: 15_000, message: 'écoute relancée à la sortie' });
+    await ff.attendre(async () => { const d = await envoyer(ff, '/pages/video.html', { type: 'debogage' }); return d && d.direct; }, { delai: 15_000, message: 'écoute toujours là à la sortie' });
+  });
+});
+
+// Vu le 2 déc. : la petite fenêtre se regarde souvent depuis un autre onglet. La page cachée n'a plus d'images (plus de
+// requestAnimationFrame) : la piste que lit la petite fenêtre restait figée sur la même réplique. Un minuteur prend le
+// relais tant que la page est cachée.
+test('Firefox : page cachée derrière un autre onglet : la piste que lit la petite fenêtre suit toujours les répliques', async () => {
+  await avecFirefox(async (ff) => {
+    await reglerStockage(ff, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+    const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    expect((await envoyer(ff, '/pages/video.html', { type: 'appliquer', reglages: { actif: true, moteur: 'precis', langueFilm: 'en', langueSous: 'en' } })).mode).toBe('precis');
+    await ff.executer(video, () => document.querySelector('video').play().then(() => true));
+    await ff.attendre(async () => { const d = await envoyer(ff, '/pages/video.html', { type: 'debogage' }); return d && d.direct && d.direct.journal.affichees >= 2; }, { delai: 45_000, pas: 1000, message: 'écoute en direct' });
+    const { context: autre } = await ff.envoyer('browsingContext.create', { type: 'tab' });
+    await ff.envoyer('browsingContext.activate', { context: autre });
+    const lire = () => ff.executer(video, () => { const v = document.querySelector('video'), p = [...v.textTracks].find((x) => x.label === 'Réplique'); return { cachee: document.hidden, lecture: !v.paused, texte: p && p.activeCues ? [...p.activeCues].map((c) => c.text).join('|') : null }; });
+    await new Promise((ok) => setTimeout(ok, 2000));
+    const vus = [];
+    for (let i = 0; i < 15; i++) { vus.push(await lire()); await new Promise((ok) => setTimeout(ok, 1000)); }
+    expect(vus.every((x) => x.cachee && x.lecture)).toBe(true);   // témoin : la page est bien cachée, la vidéo joue
+    const changements = vus.filter((x, i) => i > 0 && x.texte !== vus[i - 1].texte).length;
+    expect(changements, JSON.stringify(vus.map((x) => x.texte))).toBeGreaterThanOrEqual(4);
+    expect(vus.some((x) => /^Réplique entendue \d+\.$/.test(x.texte))).toBe(true);
   });
 });

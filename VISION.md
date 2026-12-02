@@ -85,6 +85,7 @@ Quand aucun fichier de sous-titres n’existe, l’IA écoute le film et écrit 
 - v0.1 à v0.4 (24 nov.) : versions de travail, jamais commitées (le premier commit est la 0.5.0).
 - v0.3 (24 nov.) : style Signature cuivré, mot allumé, vraie ponctuation en écoute directe, extraits sans miettes sur YouTube.
 - v0.4 (24 nov.) : nom « Réplique », recalage automatique des fichiers, raccourcis clavier, paquet ZIP à télécharger, interrupteur recentré, langue du film confirmée avant d’être imposée.
+- v0.8.4 (2 déc.) : retour de son essai sur YouTube, la petite fenêtre de Firefox restait vide : l'écoute en direct reprend dès que la petite fenêtre est ouverte (elle restait coupée jusqu'à sa sortie), et les sous-titres suivent aussi quand on regarde un autre onglet (la page cachée n'avançait plus).
 - v0.8.3 (1er déc., nuit) : sous-titres dans la petite fenêtre de Firefox (piste de sous-titres, conteneur YouTube), panneau qui nomme le bon navigateur, plus annoncée sur Android ; le « gel » de Firefox était un plantage de Firefox 162 bêta, même sans Réplique.
 - v0.8.2 (1er déc.) : code public (licence MIT), politique de confidentialité, plus aucune session GitHub envoyée ; fiche publique sur addons.mozilla.org (go du 1er déc.).
 - v0.8.1 (1er déc.) : sous-titres dans la petite fenêtre (Chrome, Edge), protection de Firefox pendant la petite fenêtre, mise à jour en un double-clic et « Relancer », les paroles priment sur la musique.

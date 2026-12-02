@@ -572,6 +572,10 @@
     return (autre ? [autre, ...lignes] : lignes).join('\n');
   };
   const lancerBoucle = () => { if (!C.boucle) C.boucle = requestAnimationFrame(boucle); };
+  // Firefox : la petite fenêtre se regarde souvent depuis un autre onglet. La page cachée n'a plus d'images, donc plus
+  // de requestAnimationFrame, et la piste que lit la petite fenêtre ne changeait plus : un minuteur prend le relais
+  // tant que la page est cachée (un onglet qui joue du son n'est pas ralenti par Firefox).
+  if (firefox) setInterval(() => { if (document.hidden && C.boucle) { cancelAnimationFrame(C.boucle); boucle(); } }, 200);
 
   // ---------- La petite fenêtre (image dans l'image) : les sous-titres y vont aussi (demande du 30 nov.) ----------
   // La petite fenêtre de Chrome ne montre que l'image de la vidéo : rien de ce qu'une extension pose par-dessus. Quand la
@@ -757,9 +761,12 @@
   // Firefox fige la page quand une vidéo écoutée (captureStream : relais par Whisper, écoute gratuite, recalage pendant
   // la lecture) est dans la petite fenêtre (mesuré le 1er déc., Firefox 162 : sans écoute, 6 fois sur 6 sans souci ;
   // écoute ouverte, gelé 3 fois sur 4 ; écoute coupée une seconde avant, 4 sur 4 sans souci). Le script de la page
-  // prévient juste avant (crochet-page.js) : les écoutes sont coupées, la demande part 0,6 s plus tard, et aucune
-  // écoute ne reprend tant que la vidéo est dans la petite fenêtre (Firefox n'y montre pas les sous-titres de toute
-  // façon) ; elles reprennent à sa sortie.
+  // prévient juste avant (crochet-page.js) : les écoutes sont coupées et la demande part 0,6 s plus tard.
+  // Vu le 2 déc. dans son Firefox : sur YouTube (écoute en direct), la petite fenêtre restait sans sous-titres, car
+  // l'écoute restait coupée jusqu'à sa sortie. Depuis la 0.8.3, la petite fenêtre de Firefox affiche ceux de Réplique :
+  // l'écoute reprend donc dès que la petite fenêtre est en place (le plantage de Firefox 162 bêta survient à son
+  // ouverture, même sans Réplique).
+  const REPRISE_APRES_PIP_MS = 1500;
   let capturesSuspendues = false, capturesBloquees = false;
   const reprendreCaptures = () => {
     capturesBloquees = false;
@@ -778,8 +785,7 @@
   document.addEventListener('stp-apres-pip', (e) => {
     if (!firefox || e.target !== C.video) return;
     const v = e.target;
-    if (document.pictureInPictureElement === v) v.addEventListener('leavepictureinpicture', () => setTimeout(reprendreCaptures, 300), { once: true });
-    else setTimeout(reprendreCaptures, 300);   // demande refusée : rien n'a changé
+    setTimeout(reprendreCaptures, document.pictureInPictureElement === v ? REPRISE_APRES_PIP_MS : 300);   // 300 ms : demande refusée, rien n'a changé
   }, true);
 
   // ---------- État visible (panneau et puce sur la vidéo) ----------
