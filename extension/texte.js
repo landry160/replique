@@ -137,6 +137,9 @@
 
   chercher.addEventListener('input', () => rendreListe());
   chercher.addEventListener('keydown', (e) => { if (e.key === 'Escape' && chercher.value) { chercher.value = ''; rendreListe(); } });
+  // Le panneau change de taille (la personne l'élargit, la fenêtre change) : la phrase en cours reste en vue (vu le
+  // 2 déc. dans les tests : centrée dans un grand panneau, elle sortait de la vue quand il rétrécissait)
+  addEventListener('resize', () => { if (suivre) marquer(true); });
 
   // Toutes les 0,4 s (2 s quand le panneau est caché) ; tout de suite quand on change d'onglet
   let tours = 0;

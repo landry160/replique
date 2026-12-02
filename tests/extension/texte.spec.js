@@ -10,9 +10,10 @@ async function ouvrirVideo(page, fond, adresse = '/pages/video.html?src=/medias/
   await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
   return onglet;
 }
-async function ouvrirTexte(context, fond, onglet) {
+async function ouvrirTexte(context, fond, onglet, taille) {
   const id = fond.url().split('/')[2];
   const texte = await context.newPage();
+  if (taille) await texte.setViewportSize(taille);   // avant l'ouverture : la taille du panneau dès le début
   await texte.goto(`chrome-extension://${id}/texte.html?onglet=${onglet}`);
   return texte;
 }
@@ -72,12 +73,15 @@ test('Texte complet : défiler soi-même arrête le suivi ; « Suivre la vidéo 
   await envoyer(fond, onglet, { type: 'fichier', nom: 'film.srt', texte: SRT });
   await envoyer(fond, onglet, { type: 'decalage', valeur: 0 });   // calé à la main : les heures ne bougent plus pendant le test
   await allerA(page, REPLIQUES_SRT[12].debut + 0.3);
-  const texte = await ouvrirTexte(context, fond, onglet);
-  await texte.setViewportSize({ width: 360, height: 360 });   // un panneau bas : la liste défile
+  const texte = await ouvrirTexte(context, fond, onglet, { width: 360, height: 600 });   // la liste défile
   await expect.poll(async () => (await vue(texte)).courante, { timeout: 10_000 }).toBe(REPLIQUES_SRT[12].texte);
   expect((await vue(texte)).suivre).toBe(false);   // témoin : le suivi est actif, pas de bouton
   const enVue = () => texte.evaluate(() => { const b = document.querySelector('.ligne[aria-current="true"]').getBoundingClientRect(), l = document.getElementById('liste').getBoundingClientRect(); return b.top >= l.top && b.bottom <= l.bottom; });
-  await expect.poll(enVue, { timeout: 3_000 }).toBe(true);   // la phrase en cours est amenée dans la vue
+  // La liste est immobile (le retour en douceur vers la phrase en cours est fini ; sur une machine chargée, il dure
+  // plus d'une seconde, et un défilement fait pendant ce temps était repris par l'animation : vu le 2 déc.)
+  const immobile = async () => { const a = await texte.evaluate(() => document.getElementById('liste').scrollTop); await texte.waitForTimeout(400); return a === await texte.evaluate(() => document.getElementById('liste').scrollTop); };
+  await expect.poll(enVue, { timeout: 5_000 }).toBe(true);   // la phrase en cours est amenée dans la vue
+  await expect.poll(immobile, { timeout: 10_000 }).toBe(true);
   await texte.waitForTimeout(1000);
   // Un tour de molette arrête le suivi (le navigateur piloté ne fait pas toujours défiler la liste à la molette : vu le
   // 2 déc., 3 fois sur 4 ; le défilement lui-même est vérifié juste après)
@@ -86,7 +90,8 @@ test('Texte complet : défiler soi-même arrête le suivi ; « Suivre la vidéo 
   await expect.poll(async () => (await vue(texte)).suivre).toBe(true);
   await texte.click('#suivre');
   await expect.poll(async () => (await vue(texte)).suivre).toBe(false);
-  await expect.poll(enVue, { timeout: 3_000 }).toBe(true);
+  await expect.poll(enVue, { timeout: 5_000 }).toBe(true);
+  await expect.poll(immobile, { timeout: 10_000 }).toBe(true);
   await texte.waitForTimeout(1000);
   // La personne fait défiler la liste (barre de défilement, clavier) : le suivi s'arrête, la phrase sort de la vue…
   await texte.evaluate(() => { document.getElementById('liste').scrollTop = 0; });
@@ -99,7 +104,11 @@ test('Texte complet : défiler soi-même arrête le suivi ; « Suivre la vidéo 
   // « Suivre la vidéo » la ramène
   await texte.click('#suivre');
   await expect.poll(async () => (await vue(texte)).suivre).toBe(false);
-  await expect.poll(enVue, { timeout: 3_000 }).toBe(true);
+  await expect.poll(enVue, { timeout: 5_000 }).toBe(true);
+  await expect.poll(immobile, { timeout: 10_000 }).toBe(true);
+  // Le panneau rétrécit (la personne change sa taille) : la phrase en cours reste en vue
+  await texte.setViewportSize({ width: 360, height: 300 });
+  await expect.poll(enVue, { timeout: 5_000 }).toBe(true);
 });
 
 test('Texte complet : Réplique éteinte, la page le dit ; pas de vidéo, la page le dit', async ({ page, fond, context }) => {
