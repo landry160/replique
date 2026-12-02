@@ -58,15 +58,7 @@
     if (allume()) await envoyer({ type: 'appliquer', reglages, relancer: !!relancer });
   }
 
-  function choisirCible(cadres) {
-    let meilleur = null, max = -1;
-    for (const c of Object.values(cadres || {})) {
-      if (!c || !c.video) continue;
-      const s = c.video.largeur * c.video.hauteur * (c.video.lecture ? 2 : 1) * (c.mode !== 'arret' ? 4 : 1);
-      if (s > max) { max = s; meilleur = c; }
-    }
-    return meilleur;
-  }
+  const choisirCible = (cadres) => STP.choisirCadre(cadres);   // lib/cible.js, commun avec le texte complet
 
   function cocher(nom, valeur) {
     const el = document.querySelector(`input[name="${nom}"][value="${valeur}"]`);
@@ -101,7 +93,7 @@
       const nav = /Firefox\//.test(navigator.userAgent) ? 'Firefox' : /Edg\//.test(navigator.userAgent) ? 'Edge' : 'Chrome';
       $('#vide-titre').textContent = pageInterdite ? nav + ' ne laisse pas les extensions agir sur cette page.' : 'Aucune vidéo trouvée sur cette page.';
       $('#vide-texte').textContent = pageInterdite ? 'C’est le cas des pages de ' + nav + ' et de la boutique d’extensions.' : 'Lance la vidéo, puis rouvre ce panneau.';
-      $('#vide').hidden = false; $('#reglages').hidden = true;
+      $('#vide').hidden = false; $('#reglages').hidden = true; $('#texte-complet').hidden = true;
       inter.disabled = true; inter.setAttribute('aria-checked', 'false');
       return;
     }
@@ -111,6 +103,7 @@
     const v = cible.video;
     ligne.classList.add(v.protege ? 'protegee' : 'trouvee');
     texte.textContent = (v.protege ? 'Vidéo protégée' : 'Vidéo trouvée') + (v.lecture ? ' · en lecture' : ' · en pause') + (cible.cadre ? ' · lecteur intégré' : '');
+    $('#texte-complet').hidden = !allume();
 
     cocher('langueSous', reglages.langueSous);
     cocher('source', reglages.source === 'fichier' ? 'fichier' : 'ia');
@@ -241,6 +234,19 @@
   }
 
   // ---------- Actions ----------
+  // Le texte complet (2 déc.) : dans le panneau latéral du navigateur, qui reste ouvert à côté de la vidéo. Chrome et
+  // Firefox ne l'ouvrent que pendant le clic : rien d'attendu avant (la fenêtre est lue à l'ouverture du panneau).
+  let fenetreId = null;
+  try { chrome.windows.getCurrent().then((w) => { fenetreId = w.id; }, () => {}); } catch (e) { /* rien */ }
+  const texteDansUnOnglet = () => chrome.tabs.create({ url: chrome.runtime.getURL('texte.html?onglet=' + ongletId) }).then(() => window.close(), () => {});
+  $('#texte-complet').addEventListener('click', () => {
+    try {
+      if (typeof browser !== 'undefined' && browser.sidebarAction && browser.sidebarAction.open) { browser.sidebarAction.open().then(() => window.close(), texteDansUnOnglet); return; }
+      if (chrome.sidePanel && chrome.sidePanel.open && fenetreId !== null) { chrome.sidePanel.open({ windowId: fenetreId }).then(() => window.close(), texteDansUnOnglet); return; }
+    } catch (e) { /* panneau latéral indisponible */ }
+    texteDansUnOnglet();
+  });
+
   $('#interrupteur').addEventListener('click', async () => {
     if (!cible) return;
     if (allume()) {

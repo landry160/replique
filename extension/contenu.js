@@ -938,6 +938,8 @@
       this.ponctuation = { demandees: 0, remplacees: 0, gardees: 0 };   // gardées : réponse refusée, la version rapide reste
       this.majA = 0; this.final = true; this.actif = false; this.erreurs = 0;
       this.file = Promise.resolve();   // les traductions s'affichent dans l'ordre des phrases
+      // Pour le texte complet (2 déc.) : chaque phrase finie, avec l'heure de la vidéo où elle a commencé
+      this.historique = []; this.debutPhrase = null;
     }
     async demarrer() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -985,12 +987,15 @@
       nouveau = nouveau.replace(/\s+/g, ' ').trim();
       provisoire = provisoire.replace(/\s+/g, ' ').trim();
       if (!nouveau && !provisoire) return;
+      // Début de la phrase dans la vidéo : au premier mot entendu (la reconnaissance a environ une seconde de retard)
+      const maintenant = Math.max(0, this.video.currentTime - 1);
+      if (this.debutPhrase === null) this.debutPhrase = maintenant;
       if (this.erreurs) { this.erreurs = 0; if (!this.discret) etat('info', 'L’IA écoute…', false); }
       const t = performance.now();
       if (t - this.majA > 3500) { this.finaux = []; this.defilement.reinitialiser(); this.retires = 0; this.generation++; }   // après un silence : on repart à zéro
       this.majA = t;
       const memeLangue = this.de === this.vers;
-      if (nouveau) this.finaliser(nouveau, memeLangue);
+      if (nouveau) { this.finaliser(nouveau, memeLangue, this.debutPhrase); this.debutPhrase = provisoire ? maintenant : null; }
       // En traduction, on n'affiche que les phrases finies et traduites (une traduction mot à mot bougerait sans cesse)
       this.provisoire = memeLangue && provisoire ? provisoire.split(' ') : [];
       this.final = !provisoire;
@@ -998,10 +1003,10 @@
     // La reconnaissance gratuite n'a ni majuscules ni ponctuation. Tout de suite : majuscule, et point ou point
     // d'interrogation (« est-ce que… », « what… »). Avec une clé Groq, un modèle de Groq remet ensuite la vraie ponctuation
     // (virgules, points d'exclamation, phrases coupées), sans changer un mot ; elle remplace la phrase affichée.
-    finaliser(brut, memeLangue) {
+    finaliser(brut, memeLangue, debut) {
       const vite = STP.ponctuer(brut, this.de);
       if (memeLangue) {
-        const ref = this.ajouter(vite);
+        const ref = this.ajouter(vite, debut);
         if (cleGroq) {
           this.ponctuation.demandees++;
           versFond({ type: 'ponctuer', langue: this.de, texte: brut }).then((r) => {
@@ -1013,11 +1018,12 @@
       }
       // À traduire : on attend la phrase bien ponctuée, qui se traduit mieux
       const fine = cleGroq ? versFond({ type: 'ponctuer', langue: this.de, texte: brut }).then((r) => (r && r.ok ? r.texte : vite)) : Promise.resolve(vite);
-      this.traduire(fine);
+      this.traduire(fine, debut);
     }
-    ajouter(phrase) {
+    ajouter(phrase, debut) {
       const mots = STP.mots(phrase);
-      const ref = { generation: this.generation, i: this.retires + this.finaux.length, n: mots.length };
+      const ref = { generation: this.generation, i: this.retires + this.finaux.length, n: mots.length, h: this.historique.length };
+      this.historique.push({ debut: isFinite(debut) ? debut : Math.max(0, this.video.currentTime - 2), texte: mots.join(' ') });   // comme à l'écran
       this.finaux.push(...mots);
       if (this.finaux.length > 240) { this.finaux.splice(0, 120); this.retires += 120; this.defilement.oublier(120); }
       this.majA = performance.now();
@@ -1026,13 +1032,14 @@
     // Remplace une phrase déjà affichée par sa version mieux ponctuée (mêmes mots, donc même place à l'écran)
     remplacer(ref, texte) {
       const mots = STP.mots(texte);
+      if (ref && this.historique[ref.h] && mots.length === ref.n) this.historique[ref.h].texte = mots.join(' ');   // le texte complet prend la version ponctuée (mêmes mots)
       if (!ref || ref.generation !== this.generation || mots.length !== ref.n) return false;
       const i = ref.i - this.retires;
       if (i < 0 || i + ref.n > this.finaux.length) return false;
       this.finaux.splice(i, ref.n, ...mots);
       return true;
     }
-    traduire(phraseOuPromesse) {
+    traduire(phraseOuPromesse, debut) {
       this.file = this.file.then(async () => {
         const phrase = await phraseOuPromesse;
         let r = await versFond({ type: 'traduire-local', de: this.de, vers: this.vers, textes: [phrase] });
@@ -1041,14 +1048,14 @@
           if (g && g.ok) r = { ok: true, textes: g.lignes };
         }
         if (!this.actif) return;
-        if (r && r.ok) { this.ajouter(String(r.textes[0] || phrase)); return; }
+        if (r && r.ok) { this.ajouter(String(r.textes[0] || phrase), debut); return; }
         if (!this.avertiTraduction && !this.discret) {
           this.avertiTraduction = true;
           etat('alerte', r && r.code === 'a-preparer'
             ? 'Traduction à préparer : ouvre le panneau et clique « Préparer la traduction ».'
             : 'Traduction indisponible : texte original affiché.');
         }
-        this.ajouter(phrase);
+        this.ajouter(phrase, debut);
       });
     }
     texteActuel() {
@@ -2310,6 +2317,36 @@
     };
   }
 
+  // ---------- Le texte complet (demande du 2 déc.) ----------
+  // Tout ce que Réplique a pour cette vidéo, aux heures de la vidéo où c'est dit : le fichier (ou les sous-titres de
+  // YouTube), la pré-écoute, l'écoute en direct, l'écoute gratuite. Le panneau « Texte complet » le lit, et y ramène la
+  // vidéo d'un clic. Une empreinte résume la liste : la liste n'est renvoyée que quand elle a changé.
+  function lignesGratuites(live) {
+    const h = live.historique || [];
+    return h.map((x, i) => ({ debut: x.debut, fin: i + 1 < h.length ? Math.max(x.debut + 0.5, h[i + 1].debut) : x.debut + 4, texte: x.texte }));
+  }
+  function texteComplet() {
+    const dec = +reglages.decalage || 0;
+    let lignes = [];
+    if (C.mode === 'fichier' && C.fichier) {
+      const a = C.fichier.echelle || 1;
+      lignes = C.fichier.repliques.liste.map((c) => ({ debut: a * c.debut + dec, fin: a * c.fin + dec, texte: c.texte }));
+    } else if (C.mode === 'precis') {
+      lignes = C.ia.liste.map((c) => ({ debut: c.debut + dec, fin: c.fin + dec, texte: c.texte, orig: c.orig || null, musique: !!c.musique }));
+      const s = C.secours;
+      // L'écoute en direct affiche ses répliques quelques secondes après la voix : c'est l'heure où elles sont dites qui compte
+      const relais = s instanceof EcouteDirecte ? s.repliques.liste.map((c) => ({ debut: c.dit ? c.dit[0] : c.debut, fin: c.dit ? c.dit[1] : c.fin, texte: c.texte, orig: c.orig || null, musique: !!c.musique }))
+        : s && s.historique ? lignesGratuites(s) : [];
+      for (const r of relais) if (!lignes.some((c) => c.debut < r.fin && c.fin > r.debut)) lignes.push(r);   // le relais, là où la pré-écoute n'a rien
+    } else if (C.mode === 'gratuit' && C.live) lignes = lignesGratuites(C.live);
+    lignes = lignes.filter((c) => (c.texte || c.musique) && isFinite(c.debut)).sort((x, y) => x.debut - y.debut);
+    // Une plage de musique d'un seul tenant, même découpée en morceaux
+    lignes = lignes.filter((c, i) => !(c.musique && i > 0 && lignes[i - 1].musique));
+    let h = 2166136261;
+    for (const c of lignes) { const s = c.debut.toFixed(2) + '|' + c.texte + '|' + (c.orig || ''); for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); }
+    return { empreinte: C.mode + ':' + lignes.length + ':' + (h >>> 0).toString(36), lignes };
+  }
+
   // ---------- Messages du panneau (et des tests) ----------
   try {
     chrome.runtime.onMessage.addListener((msg, expediteur, repondre) => {
@@ -2353,6 +2390,17 @@
           C.eteint = true;
           arreter();
           repondre(etatPublic());
+          return;
+        case 'texte?': {   // le texte complet (panneau latéral) ; connu : l'empreinte de la liste qu'il a déjà
+          if (!C.video) return;
+          const tc = texteComplet();
+          repondre({ mode: C.mode, empreinte: tc.empreinte, lignes: msg.connu === tc.empreinte ? null : tc.lignes, temps: C.video.currentTime, lecture: !C.video.paused, deuxLangues: !!reglages.deuxLangues, langue: reglages.langueSous });
+          return;
+        }
+        case 'aller':   // un clic sur une phrase du texte complet : la vidéo y va
+          if (!C.video || !isFinite(+msg.t)) return;
+          C.video.currentTime = Math.max(0, +msg.t);
+          repondre({ ok: true, temps: C.video.currentTime });
           return;
         case 'diagnostic':   // « Copier le diagnostic » (panneau) : sans texte, sans nom de fichier, sans adresse ni titre
           if (!C.video) return;

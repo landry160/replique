@@ -69,8 +69,8 @@ Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne,
 
 | Paquet | Pour | Installer |
 |---|---|---|
-| `dist/replique-0.8.7-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
-| `dist/replique-0.8.7-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
+| `dist/replique-0.8.8-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
+| `dist/replique-0.8.8-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
 
 C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
 
@@ -105,8 +105,9 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 
 1. Ouvre une vidéo (pas Netflix, Disney+ ni Prime Video : leur son est protégé) et lance-la avec le son.
 2. Les sous-titres arrivent tout seuls. La pastille sur la vidéo dit « L'IA écoute… » (gratuit) ou « Pré-écoute : 28 s de sous-titres prêtes d'avance » (précis).
-3. Le panneau (icône) sert à choisir la langue des sous-titres, le moteur, ou à éteindre pour ce site. Le reste est dans **Réglages fins** : langue du film (Auto), décalage, taille, place (en bas, en haut), style, « S'active tout seul ».
-4. Pour un fichier : glisse un `.srt` sur la vidéo.
+3. **Texte complet** (0.8.8) : le lien à droite de « Vidéo trouvée » ouvre, dans le panneau latéral du navigateur (Chrome, Edge) ou sa barre latérale (Firefox), tout le texte de la vidéo : chaque phrase à l'heure où elle est dite, la phrase en cours mise en avant et suivie, un clic sur une phrase y ramène la vidéo, et une recherche (sans accents ni majuscules) filtre les phrases. Fichier, sous-titres de YouTube, pré-écoute, écoute en direct (à l'heure où c'est dit, pas celle de l'affichage) et écoute gratuite (chaque phrase finie, ponctuée).
+4. Le panneau (icône) sert à choisir la langue des sous-titres, le moteur, ou à éteindre pour ce site. Le reste est dans **Réglages fins** : langue du film (Auto), décalage, taille, place (en bas, en haut), style, « S'active tout seul ».
+5. Pour un fichier : glisse un `.srt` sur la vidéo.
 
 À vérifier pendant l'essai, parce que les tests automatiques ne le couvrent pas (voir plus bas) :
 - le recalage automatique sur un vrai film (musique, bruitages) avec un `.srt` décalé ;

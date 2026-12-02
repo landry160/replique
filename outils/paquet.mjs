@@ -18,7 +18,9 @@ export const ID_FIREFOX = 'replique@landrytchouela.com';
 export function manifesteFirefox(m) {
   const f = JSON.parse(JSON.stringify(m));
   f.background = { scripts: [m.background.service_worker] };
-  f.permissions = (f.permissions || []).filter((p) => p !== 'offscreen');
+  f.permissions = (f.permissions || []).filter((p) => p !== 'offscreen' && p !== 'sidePanel');
+  // Le texte complet (2 déc.) : le panneau latéral de Chrome (side_panel) est la barre latérale de Firefox
+  if (f.side_panel) { f.sidebar_action = { default_panel: f.side_panel.default_path, default_title: 'Réplique : texte complet', default_icon: m.action.default_icon, open_at_install: false }; delete f.side_panel; }
   if (f.web_accessible_resources) f.web_accessible_resources = f.web_accessible_resources.map(({ use_dynamic_url, ...reste }) => reste);
   delete f.minimum_chrome_version;
   // Déclaration de collecte exigée par Mozilla : quand l'IA écoute, le son de la vidéo (contenu du site) part chez Groq.

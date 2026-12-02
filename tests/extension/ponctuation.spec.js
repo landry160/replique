@@ -113,3 +113,22 @@ test('Écoute en direct avec une clé Groq : une réponse qui change des mots es
   await expect.poll(async () => (await vus(page)).at(-1)).toBe('On se voit à neuf heures. Je pense que oui.');
   expect((await vus(page)).filter((t) => t.includes('21 h'))).toEqual([]);
 });
+
+// Demande du 2 déc. : le texte complet. L'écoute gratuite n'a pas de liste de répliques (elle fait défiler les mots) :
+// chaque phrase finie est gardée avec l'heure de la vidéo où elle a commencé, et prend la vraie ponctuation de Groq.
+test('Écoute en direct sans fichier : le texte complet garde chaque phrase finie, dans l’ordre, avec la ponctuation de Groq', async ({ page, fond, context }) => {
+  await journalApi(true);
+  const onglet = await preparer(page, fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API }, ['est-ce que tu viens ce soir avec nous', 'je préfère le café']);
+  await expect.poll(async () => (await vus(page)).at(-1), { timeout: 10_000 }).toBe('Est-ce que tu viens, ce soir avec nous ? Je préfère le café.');
+  const id = fond.url().split('/')[2];
+  const texte = await context.newPage();
+  await texte.goto(`chrome-extension://${id}/texte.html?onglet=${onglet}`);
+  const lignes = () => texte.evaluate(() => [...document.querySelectorAll('.ligne')].map((b) => [b.querySelector('.heure').textContent, b.querySelector('.phrase').textContent]));
+  await expect.poll(async () => (await lignes()).map((l) => l[1]), { timeout: 10_000 }).toEqual(['Est-ce que tu viens, ce soir avec nous ?', 'Je préfère le café.']);
+  // Les heures : celles de la vidéo au début de chaque phrase (une seconde avant le premier mot entendu, jamais avant 0)
+  for (const [h] of await lignes()) expect(h).toMatch(/^0:0\d$/);
+  // La recherche ne tient compte ni des accents ni des majuscules, et surligne le mot tel qu'il est écrit
+  await texte.fill('#chercher', 'PREFERE');
+  await expect.poll(async () => (await lignes()).map((l) => l[1])).toEqual(['Je préfère le café.']);
+  expect(await texte.evaluate(() => [...document.querySelectorAll('mark')].map((m) => m.textContent))).toEqual(['préfère']);
+});

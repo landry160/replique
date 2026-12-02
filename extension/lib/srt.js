@@ -39,7 +39,7 @@
   STP.lireSousTitresYouTube = function (texte) {
     const res = [];
     const ajouter = (debut, duree, t) => {
-      t = String(t || '').replace(/​/g, '').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/[ \t]+/g, ' ').trim();
+      t = String(t || '').replace(/\u200b/g, '').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/[ \t]+/g, ' ').trim();
       if (t && isFinite(debut) && isFinite(duree) && duree > 0) res.push({ debut, fin: debut + duree, texte: t });
     };
     const brut = String(texte || '').trim();

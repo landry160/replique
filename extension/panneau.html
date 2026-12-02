@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width">
   <title>Réplique</title>
+  <link rel="stylesheet" href="jetons.css">
   <link rel="stylesheet" href="panneau.css">
 </head>
 <body>
@@ -21,7 +22,7 @@
     <span class="aller">Mettre à jour</span>
   </button>
 
-  <p id="ligne-video" class="ligne-video"><span class="pastille" aria-hidden="true"></span><span id="texte-video">Recherche de la vidéo…</span></p>
+  <p id="ligne-video" class="ligne-video"><span class="pastille" aria-hidden="true"></span><span id="texte-video">Recherche de la vidéo…</span><button type="button" id="texte-complet" class="lien texte-complet" hidden>Texte complet</button></p>
 
   <section id="vide" class="vide" hidden>
     <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M7 15h4M13 15h4M7 11h10"/></svg>
@@ -164,7 +165,8 @@
     </details>
   </main>
 
-  <footer class="pied">Réplique 0.8.7 · aucune vidéo n’est gardée ; tes sous-titres restent sur ton ordinateur</footer>
+  <footer class="pied">Réplique 0.8.8 · aucune vidéo n’est gardée ; tes sous-titres restent sur ton ordinateur</footer>
+  <script src="lib/cible.js"></script>
   <script src="panneau.js"></script>
 </body>
 </html>

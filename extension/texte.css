@@ -1,0 +1,67 @@
+/* Texte complet (panneau latéral) : couleurs et police dans jetons.css. Toute la hauteur du panneau ; seule la liste
+   des phrases défile, jamais la page. */
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+html { background: var(--bg); overflow: hidden; }
+body {
+  margin: 0; padding: 14px 12px 0; color: var(--fg);
+  background: radial-gradient(280px 220px at 0% 0%, var(--orb1), transparent 70%), radial-gradient(260px 240px at 100% 100%, var(--orb2), transparent 70%), var(--bg);
+  font: 500 13.5px/1.5 var(--font); -webkit-font-smoothing: antialiased;
+  display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); gap: 10px;
+}
+[hidden] { display: none !important; }
+
+.tete { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tete img { flex: none; border-radius: 7px; }
+.titres { min-width: 0; }
+h1 {
+  margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2;
+  background: var(--gradient-text); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.titre-video { margin: 1px 0 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.recherche {
+  display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 38px; border-radius: 12px;
+  background: var(--surface-strong); border: 1px solid var(--line-2); color: var(--muted);
+}
+.recherche:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--primary-soft); }
+.recherche input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; height: 100%; }
+.recherche input::placeholder { color: var(--muted); }
+.trouvees { margin: -4px 2px 0; color: var(--muted); font-size: 12px; }
+
+.zone { position: relative; min-height: 0; }
+.liste {
+  list-style: none; margin: 0; padding: 0 2px 64px 0; height: 100%; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-gutter: stable;
+}
+.liste li + li { margin-top: 2px; }
+.ligne {
+  width: 100%; display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 8px; align-items: baseline;
+  padding: 7px 10px 7px 8px; border: 0; border-radius: 10px; background: none; color: var(--fg-2);
+  font: inherit; text-align: left; cursor: pointer; transition: background .15s var(--ease), color .15s var(--ease);
+}
+.ligne:hover { background: var(--line); color: var(--fg); }
+.ligne:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.heure { color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.phrase { overflow-wrap: anywhere; }
+.orig { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.ligne.musique .phrase { color: var(--muted); font-style: italic; }
+.ligne[aria-current="true"] { background: var(--primary-soft); color: var(--fg); font-weight: 650; box-shadow: inset 3px 0 0 var(--primary); }
+.ligne[aria-current="true"] .heure { color: var(--text-accent); }
+mark { background: rgba(233, 163, 95, .38); color: inherit; border-radius: 3px; padding: 0 1px; }
+
+.vide { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 48px 18px 0; text-align: center; color: var(--muted); }
+.vide svg { color: var(--primary); opacity: .75; margin-bottom: 6px; }
+.vide p { margin: 0; }
+.vide b { color: var(--fg); font-weight: 700; }
+
+.suivre {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px;
+  background: var(--gradient-primary); color: var(--on-primary); box-shadow: var(--shadow-primary);
+  font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap;
+  animation: monter .25s var(--ease);
+}
+.suivre:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@keyframes monter { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .suivre { animation: none; } .ligne { transition: none; } }

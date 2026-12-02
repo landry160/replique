@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Réplique",
   "short_name": "Réplique",
-  "version": "0.8.7",
+  "version": "0.8.8",
   "description": "Des sous-titres français ou anglais, calés sur la voix, sur n'importe quelle vidéo : depuis un fichier .srt ou .vtt, ou par l'IA qui écoute le film.",
   "minimum_chrome_version": "135",
   "icons": {
@@ -17,7 +17,8 @@
     "default_icon": { "16": "icones/icone-16.png", "32": "icones/icone-32.png" }
   },
   "background": { "service_worker": "fond.js" },
-  "permissions": ["storage", "offscreen", "scripting"],
+  "side_panel": { "default_path": "texte.html" },
+  "permissions": ["storage", "offscreen", "scripting", "sidePanel"],
   "host_permissions": ["<all_urls>"],
   "commands": {
     "basculer": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Allumer ou éteindre les sous-titres" },

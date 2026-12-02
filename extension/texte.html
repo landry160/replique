@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Réplique : texte complet</title>
+  <link rel="stylesheet" href="jetons.css">
+  <link rel="stylesheet" href="texte.css">
+</head>
+<body>
+  <!-- Le texte complet de la vidéo (demande du 2 déc.) : dans le panneau latéral du navigateur, à côté de la vidéo.
+       Chaque phrase à l'heure où elle est dite ; un clic y ramène la vidéo ; la phrase en cours est suivie. -->
+  <header class="tete">
+    <img src="icones/icone-32.png" alt="" width="22" height="22">
+    <div class="titres">
+      <h1>Texte complet</h1>
+      <p id="titre-video" class="titre-video"></p>
+    </div>
+  </header>
+
+  <label class="recherche">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input type="search" id="chercher" placeholder="Chercher dans le texte" autocomplete="off" aria-label="Chercher dans le texte">
+  </label>
+  <p id="trouvees" class="trouvees" role="status" hidden></p>
+
+  <div class="zone">
+    <ol id="liste" class="liste" aria-label="Phrases de la vidéo" hidden></ol>
+    <section id="vide" class="vide">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h10M4 18h7"/></svg>
+      <p><b id="vide-titre">Recherche de la vidéo…</b></p>
+      <p id="vide-texte"></p>
+    </section>
+    <button type="button" id="suivre" class="suivre" hidden>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+      Suivre la vidéo
+    </button>
+  </div>
+
+  <script src="lib/cible.js"></script>
+  <script src="texte.js"></script>
+</body>
+</html>

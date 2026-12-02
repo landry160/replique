@@ -436,3 +436,20 @@ test('Firefox : YouTube, sous-titres du créateur traduits par YouTube : pris te
     expect(journal.filter((j) => j.type === 'timedtext').map((j) => [j.lang, j.tlang, j.pot])).toEqual([['en', 'fr', true]]);
   });
 });
+
+// Demande du 2 déc. : le texte complet (barre latérale de Firefox ; ici ouvert dans un onglet, avec ?onglet=)
+test('Firefox : texte complet d’un fichier : toutes les phrases à leur heure, un clic y ramène la vidéo', async () => {
+  await avecFirefox(async (ff) => {
+    const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    expect((await envoyer(ff, '/pages/video.html', { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');
+    const id = await ff.executer(ff.outil, async () => (await browser.tabs.query({})).find((t) => (t.url || '').includes('/pages/video.html')).id);
+    const texte = await ff.onglet(`moz-extension://${UUID}/texte.html?onglet=${id}`);
+    const lignes = () => ff.executer(texte, () => [...document.querySelectorAll('.ligne')].map((b) => b.querySelector('.heure').textContent + ' ' + b.querySelector('.phrase').textContent));
+    const l = await ff.attendre(async () => { const x = await lignes(); return x.length === 16 ? x : null; }, { message: 'les 16 phrases' });
+    expect(l[1]).toBe('0:05 Anywhere. Even without a file.');
+    await ff.executer(texte, () => { document.querySelectorAll('.ligne')[6].click(); return true; });
+    await ff.attendre(async () => Math.abs((await ff.executer(video, () => document.querySelector('video').currentTime)) - 28.8) < 0.05, { message: 'vidéo à la 7e phrase' });
+    await ff.attendre(() => ff.executer(texte, () => (document.querySelector('.ligne[aria-current="true"] .phrase') || {}).textContent === 'Not anymore. Now they follow the voice.'), { message: 'phrase en cours' });
+  });
+});

@@ -66,7 +66,12 @@ test('Paquet Firefox : le même code, avec le manifeste que Firefox attend', () 
   const f = manifesteFirefox(chrome);
   expect(f.background).toEqual({ scripts: ['fond.js'] });               // pas de « service worker » d'extension dans Firefox
   expect(f.permissions).not.toContain('offscreen');                      // pas de document hors écran
-  expect(f.permissions).toEqual(chrome.permissions.filter((x) => x !== 'offscreen'));
+  expect(f.permissions).toEqual(chrome.permissions.filter((x) => x !== 'offscreen' && x !== 'sidePanel'));
+  // Le texte complet (2 déc.) : le panneau latéral de Chrome devient la barre latérale de Firefox (même page)
+  expect(chrome.side_panel).toEqual({ default_path: 'texte.html' });
+  expect(chrome.permissions).toContain('sidePanel');
+  expect(f.side_panel).toBeUndefined();
+  expect(f.sidebar_action).toEqual({ default_panel: 'texte.html', default_title: 'Réplique : texte complet', default_icon: chrome.action.default_icon, open_at_install: false });
   expect(f.browser_specific_settings.gecko_android).toBeUndefined();   // pas annoncée sur Android (jamais essayée)
   expect(f.browser_specific_settings.gecko).toEqual({ id: 'replique@landrytchouela.com', strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } });
   // Aucun fichier de l'extension visible des sites (la police passe par le service de fond, depuis le 27 nov.)
