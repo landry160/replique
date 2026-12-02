@@ -72,9 +72,15 @@ try {
   if ($m.name -ne 'Réplique' -or [version]$m.version -ne $derniere) { Fin 'Le paquet téléchargé ne correspond pas à la version annoncée : rien n''a été remplacé.' 1 }
   foreach ($d in $aFaire) {
     $avant = Version-De $d
-    # Copie miroir : le dossier devient exactement le paquet (les fichiers retirés d'une version partent aussi)
-    robocopy $neuf $d /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { Fin ("La copie dans {0} a échoué (code {1})." -f $d, $LASTEXITCODE) 1 }
+    # Le dossier devient exactement le paquet (les fichiers retirés d'une version partent aussi) : vidé, puis tout recopié.
+    # Plus de robocopy : les fichiers du paquet ont tous la même date, et robocopy sautait ceux de même taille, dont
+    # manifest.json (« 0.8.2 » et « 0.8.4 » ont la même longueur), même avec /IS /IT : Chrome restait sur l'ancienne
+    # version (vu le 2 déc.).
+    try {
+      Get-ChildItem -LiteralPath $d -Force | Remove-Item -Recurse -Force
+      Copy-Item -Path (Join-Path $neuf '*') -Destination $d -Recurse -Force
+    } catch { Fin ("La copie dans {0} a échoué : {1}" -f $d, $_.Exception.Message) 1 }
+    if ((Version-De $d) -ne $derniere) { Fin ("La copie dans {0} est incomplète : la version y est encore {1}." -f $d, (Version-De $d)) 1 }
     Write-Host ("  {0} → {1} : {2}" -f $avant, $derniere, $d)
   }
 } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
