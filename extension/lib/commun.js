@@ -32,6 +32,48 @@
     return v.slice(0, 2);
   };
 
+  // Langue rendue par Whisper (son nom anglais : « spanish », « yoruba », ou parfois un code) → code ISO (« es », « yo »)
+  const NOMS_WHISPER = ('en english,zh chinese,de german,es spanish,ru russian,ko korean,fr french,ja japanese,pt portuguese,' +
+    'tr turkish,pl polish,ca catalan,nl dutch,ar arabic,sv swedish,it italian,id indonesian,hi hindi,fi finnish,vi vietnamese,' +
+    'he hebrew,uk ukrainian,el greek,ms malay,cs czech,ro romanian,da danish,hu hungarian,ta tamil,no norwegian,th thai,ur urdu,' +
+    'hr croatian,bg bulgarian,lt lithuanian,la latin,mi maori,ml malayalam,cy welsh,sk slovak,te telugu,fa persian,lv latvian,' +
+    'bn bengali,sr serbian,az azerbaijani,sl slovenian,kn kannada,et estonian,mk macedonian,br breton,eu basque,is icelandic,' +
+    'hy armenian,ne nepali,mn mongolian,bs bosnian,kk kazakh,sq albanian,sw swahili,gl galician,mr marathi,pa punjabi,si sinhala,' +
+    'km khmer,sn shona,yo yoruba,so somali,af afrikaans,oc occitan,ka georgian,be belarusian,tg tajik,sd sindhi,gu gujarati,' +
+    'am amharic,yi yiddish,lo lao,uz uzbek,fo faroese,ht haitian creole,ps pashto,tk turkmen,nn nynorsk,mt maltese,sa sanskrit,' +
+    'lb luxembourgish,my myanmar,bo tibetan,tl tagalog,mg malagasy,as assamese,tt tatar,haw hawaiian,ln lingala,ha hausa,' +
+    'ba bashkir,jv javanese,su sundanese,yue cantonese,ig igbo,zu zulu,xh xhosa,rw kinyarwanda,wo wolof,ff fulah')
+    .split(',').map((x) => { const i = x.indexOf(' '); return [x.slice(i + 1), x.slice(0, i)]; });
+  const CODES_WHISPER = new Map(NOMS_WHISPER);
+  STP.codeLangue = function (x) {
+    const v = String(x || '').trim().toLowerCase();
+    if (!v) return null;
+    if (CODES_WHISPER.has(v)) return CODES_WHISPER.get(v);
+    if (v === 'jw') return 'jv';
+    if (/^[a-z]{2,3}(-[a-z0-9]+)?$/.test(v)) return v.split('-')[0];   // déjà un code (« es », « pt-BR »)
+    return null;
+  };
+  // Nom d'une langue dans la langue des sous-titres (« espagnol », « Spanish ») ; null si inconnu
+  STP.nomLangue = function (code, langueSous) {
+    if (!code) return null;
+    try {
+      const nom = new Intl.DisplayNames([langueSous === 'en' ? 'en' : 'fr'], { type: 'language', fallback: 'none' }).of(code);
+      return nom ? (langueSous === 'en' ? nom.charAt(0).toUpperCase() + nom.slice(1) : nom.toLowerCase()) : null;
+    } catch (e) { return null; }
+  };
+  // Passage dans une autre langue que le français et l'anglais (question du 2 déc. : « il écrit des mots qu'il pense
+  // qu'on dit, mais c'était même pas ça ») : comme Netflix, une seule mention « [en yoruba] » sur tout le passage, au
+  // lieu de mots inventés ou d'une traduction fausse ; rien du tout si Whisper doute (bruit, musique mal reconnue).
+  STP.SEUIL_AUTRE_LANGUE = -0.6;   // confiance moyenne de Whisper (avg_logprob) sous laquelle on n'écrit rien
+  STP.marquerAutreLangue = function (reps, code, langueSous) {
+    if (!reps.length) return [];
+    const lps = reps.map((c) => (c.confiance ? c.confiance.lp : 0));
+    if (lps.reduce((a, b) => a + b, 0) / lps.length < STP.SEUIL_AUTRE_LANGUE) return [];
+    const nom = STP.nomLangue(code, langueSous);
+    const texte = langueSous === 'en' ? (nom ? '[in ' + nom + ']' : '[another language]') : (nom ? '[en ' + nom + ']' : '[autre langue]');
+    return [{ debut: reps[0].debut, fin: reps[reps.length - 1].fin, texte, autreLangue: code || '?', mots: [] }];
+  };
+
   // Code de langue pour la reconnaissance vocale gratuite de Chrome
   STP.codeReconnaissance = (l) => (l === 'fr' ? 'fr-FR' : 'en-US');
 

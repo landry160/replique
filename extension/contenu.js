@@ -12,7 +12,7 @@
 
   const F = STP.FREQ;
   // actif : true = allumé par la personne sur ce site, false = éteint par elle, absent = selon « s'active tout seul »
-  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature', deuxLangues: false };
+  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature', deuxLangues: false, position: 'bas' };
   const enCadre = window.top !== window;
   // Le site visité (celui de l'onglet), même depuis le cadre d'un lecteur intégré : Chrome le donne (ancestorOrigins) ;
   // Firefox aussi depuis peu (151 l'a ; pas les versions plus anciennes, dès 140) : sinon on le demande au service de
@@ -128,7 +128,21 @@
     v[l]++;
     if (v[l] - v[autre] >= (indice === autre ? 4 : 2) || (indice === l && v[l] >= v[autre])) C.langueEntendue = l;
   }
-  function oublierLangueEntendue() { C.langueEntendue = null; C.votesLangue = { fr: 0, en: 0 }; C.langueImposee = null; C.srcVotes = null; }
+  function oublierLangueEntendue() { C.langueEntendue = null; C.votesLangue = { fr: 0, en: 0 }; C.langueImposee = null; C.srcVotes = null; C.autreLangue = null; }
+
+  // Passage dans une autre langue (question du 2 déc. : « il écrit les mots qu’il pense qu’on dit, mais c’était même pas
+  // ça ») : un extrait écouté librement, avec une voix, que Whisper n’entend ni en français ni en anglais. Ses répliques
+  // deviennent « [en yoruba] » (rien si Whisper doute), sans traduction ; les extraits suivants sont écoutés librement
+  // (imposer l’anglais y ferait inventer des mots anglais) jusqu’au retour du français ou de l’anglais.
+  // Rend les répliques à afficher à la place, ou null si l’extrait est en français ou en anglais.
+  function autreLangueEntendue(rep, libre, reps) {
+    if (!libre || !reps.length) return null;
+    const entendue = STP.langueCourte(rep.langue);
+    if (!entendue || entendue === 'fr' || entendue === 'en') { C.autreLangue = null; return null; }
+    const code = STP.codeLangue(rep.langue);
+    C.autreLangue = code || '?';
+    return STP.marquerAutreLangue(reps, code, reglages.langueSous);
+  }
 
   // Langue du film : choisie dans le panneau, sinon entendue par Whisper, sinon devinée d'après les titres
   function langueDuFilm() {
@@ -326,6 +340,7 @@
       const commandes = this.mesurerCommandes(r);
       const releve = this.video.paused || Date.now() - C.souris < 2600;
       if (this.zone.classList.contains('pause') !== this.video.paused) this.zone.classList.toggle('pause', this.video.paused);   // l'égaliseur s'arrête en pause
+      const enHaut = this.position === 'haut';
       const cle = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), this.taille, releve, this.style, Math.round(commandes)].join(',');
       if (cle === this.place) return;
       this.place = cle;
@@ -333,8 +348,17 @@
       s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = r.width + 'px'; s.height = r.height + 'px';
       const px = Math.max(15, Math.min(40, r.height * 0.045)) * (this.taille || 1);
       this.zone.style.setProperty('--taille', px.toFixed(1) + 'px');
-      const bas = commandes ? commandes + r.height * 0.025 : r.height * (releve ? 0.15 : 0.065);
-      this.zone.style.paddingBottom = Math.round(Math.max(r.height * 0.065, bas)) + 'px';
+      // En haut (réglage « Place ») : pour une vidéo qui a déjà ses sous-titres dans l'image, au bas (question du 2 déc.)
+      if (enHaut) {
+        this.zone.style.justifyContent = 'flex-start';
+        this.zone.style.paddingTop = Math.round(r.height * 0.06) + 'px';
+        this.zone.style.paddingBottom = '0px';
+      } else {
+        this.zone.style.justifyContent = '';
+        this.zone.style.paddingTop = '';
+        const bas = commandes ? commandes + r.height * 0.025 : r.height * (releve ? 0.15 : 0.065);
+        this.zone.style.paddingBottom = Math.round(Math.max(r.height * 0.065, bas)) + 'px';
+      }
       const style = { contour: 'contour', boite: 'fond' }[this.style] || 'signature';
       if (!this.boite.classList.contains(style)) { this.boite.classList.remove('signature', 'fond', 'contour'); this.boite.classList.add(style); this.aRedessiner = true; }
     }
@@ -465,6 +489,7 @@
     if (!C.affichage) C.affichage = new Affichage();
     C.affichage.taille = +reglages.taille || 1;
     C.affichage.style = reglages.style;
+    C.affichage.position = reglages.position;
     C.affichage.suivre(C.video);
     C.affichage.positionner();
     return C.affichage;
@@ -1213,7 +1238,7 @@
       // langue mal retenue se corrige) ; sinon aucune : Whisper la reconnaît lui-même
       const choisie = reglages.langueFilm === 'fr' || reglages.langueFilm === 'en';
       const controle = !choisie && !!C.langueEntendue && ++this.controles % 3 === 0;
-      const langue = choisie ? reglages.langueFilm : controle ? null : C.langueEntendue;
+      const langue = choisie ? reglages.langueFilm : controle || C.autreLangue ? null : C.langueEntendue;
       versFond({ type: 'transcrire', wav: STP.enBase64(STP.wav16(pcm)), langue, relais: this.discret }).then(async (rep) => {
         this.enVol--;
         if (!this.actif) return;
@@ -1228,8 +1253,10 @@
         this.journal.ecartees += tri.ecartees;
         const entendue = STP.langueCourte(rep.langue);
         voterLangue(entendue, !langue && reps.length > 0);   // un morceau sans voix ne vote pas
+        const marques = autreLangueEntendue(rep, !langue, reps);
+        if (marques) { reps = marques; this.journal.autreLangue = (this.journal.autreLangue || 0) + 1; }
         const de = entendue === 'fr' || entendue === 'en' ? entendue : langueDuFilm(), vers = reglages.langueSous;
-        if (reps.length && de && vers && de !== vers) reps = (await traduireRepliques(reps, de, vers, this.discret)) || reps;
+        if (!marques && reps.length && de && vers && de !== vers) reps = (await traduireRepliques(reps, de, vers, this.discret)) || reps;
         if (!this.actif) return;
         // Replacées sur l'heure de la vidéo
         const surVideo = (c) => ({ ...c, debut: debut + c.debut * vitesse, fin: debut + c.fin * vitesse });
@@ -1262,7 +1289,7 @@
       cues.sort((a, b) => a.debut - b.debut);
       const debut = Math.min(Math.max(t + 0.1, this.finAffichee), t + 2 * vitesse), d = debut - cues[0].debut;
       // dit : quand c'était dit dans la vidéo (le débogage et les tests le lisent ; l'affichage suit debut et fin)
-      const affichees = cues.map((c) => ({ debut: c.debut + d, fin: c.fin + d, texte: c.texte, dit: [c.debut, c.fin], ...(c.orig ? { orig: c.orig } : {}), ...(c.musique ? { musique: true } : {}) }));
+      const affichees = cues.map((c) => ({ debut: c.debut + d, fin: c.fin + d, texte: c.texte, dit: [c.debut, c.fin], ...(c.orig ? { orig: c.orig } : {}), ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}) }));
       this.finAffichee = affichees[affichees.length - 1].fin;
       this.journal.retard = +d.toFixed(2);
       this.journal.affichees += affichees.filter((c) => !c.musique).length;
@@ -1294,7 +1321,7 @@
     debogage() {
       return {
         journal: { ...this.journal }, enVol: this.enVol,
-        repliques: this.repliques.liste.map((c) => ({ debut: +c.debut.toFixed(2), fin: +c.fin.toFixed(2), texte: c.texte, dit: c.dit ? c.dit.map((x) => +x.toFixed(2)) : null, ...(c.musique ? { musique: true } : {}) })),
+        repliques: this.repliques.liste.map((c) => ({ debut: +c.debut.toFixed(2), fin: +c.fin.toFixed(2), texte: c.texte, dit: c.dit ? c.dit.map((x) => +x.toFixed(2)) : null, ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}) })),
       };
     }
     arreter() {
@@ -1547,7 +1574,7 @@
       // sur trois écouté librement (une langue mal retenue se corrige) ; sinon aucune : Whisper la reconnaît lui-même
       const choisie = reglages.langueFilm === 'fr' || reglages.langueFilm === 'en';
       const controle = !choisie && !!C.langueEntendue && (this.controles = (this.controles || 0) + 1) % 3 === 0;
-      const langue = choisie ? reglages.langueFilm : controle ? null : C.langueEntendue;
+      const langue = choisie ? reglages.langueFilm : controle || C.autreLangue ? null : C.langueEntendue;
       if (!choisie && langue) C.langueImposee = langue;
       const generation = this.generation;
       versFond({ type: 'transcrire', wav: STP.enBase64(STP.wav16(m.pcm)), langue }).then(async (rep) => {
@@ -1573,10 +1600,12 @@
           this.recommencer();
           return;
         }
-        // Un extrait de musique ou de bruit est parfois « entendu » dans une autre langue (vu le 24 nov. : alerte
-        // de traduction sur un film en français) : hors du français et de l'anglais, on garde la langue du film
+        // Une voix entendue dans une autre langue : « [en yoruba] », jamais traduite (vu le 24 nov. : une musique « entendue »
+        // dans une autre langue faisait traduire ; le tri voix/musique l'écarte avant). Sans voix : la langue du film.
+        const marques = autreLangueEntendue(rep, !langue, reps);
+        if (marques) { reps = marques; this.journal.autreLangue = (this.journal.autreLangue || 0) + 1; }
         const de = entendue === 'fr' || entendue === 'en' ? entendue : langueDuFilm(), vers = reglages.langueSous;
-        if (reps.length && de && vers && de !== vers) reps = await traduireRepliques(reps, de, vers);
+        if (!marques && reps.length && de && vers && de !== vers) reps = await traduireRepliques(reps, de, vers);
         if (this.arrete || generation !== this.generation) return;
         const t = +this.video.currentTime.toFixed(2);
         reps = reps.concat(tri.musiques);
@@ -2054,7 +2083,7 @@
     if (reglages.actif === false) { C.eteint = true; arreter(); return; }
     C.eteint = false;
     if (reglages.moteur === 'precis' || !ecouteGratuitePossible) garder();
-    if (C.affichage) { C.affichage.taille = +reglages.taille || 1; C.affichage.style = reglages.style; C.affichage.place = ''; C.affichage.aRedessiner = true; }
+    if (C.affichage) { C.affichage.taille = +reglages.taille || 1; C.affichage.style = reglages.style; C.affichage.position = reglages.position; C.affichage.place = ''; C.affichage.aRedessiner = true; }
     if (avant.langueFilm !== reglages.langueFilm) oublierLangueEntendue();
     const change = ['source', 'moteur', 'langueFilm', 'langueSous'].some((k) => avant[k] !== reglages[k]);
     if (C.mode === 'arret' || change || relancer) await demarrer();
@@ -2276,7 +2305,7 @@
           if (!C.video) return;
           repondre({
             mode: C.mode, temps: C.video.currentTime, texte: C.dernierTexte, natif: !!(C.affichage && C.affichage.natif),
-            repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null, ...(c.musique ? { musique: true } : {}) })),
+            repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null, ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}) })),
             pre: C.pre ? C.pre.debogage() : null, secours: !!C.secours, message: C.message, ton: C.ton,
             direct: C.secours instanceof EcouteDirecte ? C.secours.debogage() : null,
             pip: C.pip ? C.pip.debogage() : null, visible: document.visibilityState,

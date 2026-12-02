@@ -61,7 +61,7 @@ Une identité à soi, aux couleurs cuivre de Verbe, plutôt qu'une copie de Netf
 - en pré-écoute, **le mot prononcé s'allume en cuivre** et les mots à venir attendent, estompés : on suit la voix d'un coup d'œil (sauf quand le texte est traduit : ses mots ne sont plus ceux de la voix) ;
 - en écoute directe, seuls les **mots nouveaux** apparaissent en fondu ; la ponctuation ajoutée après coup ne fait rien clignoter.
 
-Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne, collées comme sur YouTube) et **Contour** (le blanc contouré classique). Dans tous les cas : deux lignes de 42 caractères au plus (règle de Netflix), taille qui suit la vidéo, texte qui monte au-dessus des commandes du lecteur quand elles sont visibles (pause, souris sur la vidéo). Une petite pastille en haut à gauche de la vidéo dit ce qui se passe. Le panneau a la même identité cuivre que Verbe, en clair comme en sombre.
+Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne, collées comme sur YouTube) et **Contour** (le blanc contouré classique). Dans tous les cas : deux lignes de 42 caractères au plus (règle de Netflix), taille qui suit la vidéo, texte qui monte au-dessus des commandes du lecteur quand elles sont visibles (pause, souris sur la vidéo). **Place** : en bas, ou **en haut** pour une vidéo qui a déjà ses sous-titres dans l'image (retenu pour chaque site). Une petite pastille en haut à gauche de la vidéo dit ce qui se passe. Le panneau a la même identité cuivre que Verbe, en clair comme en sombre.
 
 ## Les paquets à télécharger (sans boutique)
 
@@ -69,8 +69,8 @@ Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne,
 
 | Paquet | Pour | Installer |
 |---|---|---|
-| `dist/replique-0.8.5-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
-| `dist/replique-0.8.5-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
+| `dist/replique-0.8.6-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
+| `dist/replique-0.8.6-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
 
 C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
 
@@ -105,7 +105,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 
 1. Ouvre une vidéo (pas Netflix, Disney+ ni Prime Video : leur son est protégé) et lance-la avec le son.
 2. Les sous-titres arrivent tout seuls. La pastille sur la vidéo dit « L'IA écoute… » (gratuit) ou « Pré-écoute : 28 s de sous-titres prêtes d'avance » (précis).
-3. Le panneau (icône) sert à choisir la langue des sous-titres, le moteur, ou à éteindre pour ce site. Le reste est dans **Réglages fins** : langue du film (Auto), décalage, taille, style, « S'active tout seul ».
+3. Le panneau (icône) sert à choisir la langue des sous-titres, le moteur, ou à éteindre pour ce site. Le reste est dans **Réglages fins** : langue du film (Auto), décalage, taille, place (en bas, en haut), style, « S'active tout seul ».
 4. Pour un fichier : glisse un `.srt` sur la vidéo.
 
 À vérifier pendant l'essai, parce que les tests automatiques ne le couvrent pas (voir plus bas) :
@@ -159,6 +159,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 - pré-écoute (son à part, son mélangé à l'image, **son WebM coupé n'importe où comme sur YouTube**) : chaque sous-titre commence **à 0,01 s de la voix** et il est prêt **avant** ; jamais de silence envoyé à Whisper ; extraits de 14 s au plus ; **son qui arrive en continu par petits bouts** (comme sur YouTube) : des extraits de 4 s et plus, jamais des miettes d'une seconde ;
 - pré-écoute : le mot prononcé s'allume au bon moment, en avançant, en reculant et avec un décalage ; jamais sur un texte traduit ;
 - traduction anglais → français en mode précis, Whisper reconnaissant seul la langue ;
+- **passage dans une autre langue** (ni français ni anglais, 0.8.6) : comme Netflix, « [en yoruba] » au lieu de mots inventés, jamais traduit ; rien si Whisper doute (confiance moyenne sous -0,6). Les extraits suivants sont écoutés sans langue imposée jusqu'au retour du français ou de l'anglais (imposer l'anglais y faisait écrire des mots anglais qui n'ont pas été dits).
 - **musique sans parole** : les phrases que Whisper invente sur la musique sont écartées (au son : une voix laisse des creux entre ses syllabes, une musique tenue presque aucun ; écartées seulement si ni le son entier ni la bande de la voix, 300 à 3 000 Hz, n'en montrent, tranche par tranche de 1,5 s : **au moindre doute, les paroles gagnent**, demande du 1er déc.) ; à l'écran, une parole passe toujours avant une plage « Musique » qui la chevauche, avec les phrases inventées connues (« Sous-titrage Société Radio-Canada », « Abonnez-vous »…) et les répétitions en boucle ; la musique est indiquée par une petite plaque « Musique » aux barres cuivrées, arrêtées en pause ; un extrait sans voix ne vote pas pour la langue du film ;
 - écoute directe (avec une fausse reconnaissance vocale qui dicte des phrases connues) : majuscule, « ? » aux questions, « . » ailleurs ; avec une clé, la ponctuation de GPT-OSS remplace la version rapide à la même place, sans changer un mot, avec l'espace fine du français (« soir ? ») ; une réponse qui change des mots (« neuf heures » → « 21 h ») est refusée ; seuls les mots nouveaux apparaissent en fondu ;
 - sans clé Groq : message clair et écoute gratuite à la place ;

@@ -408,3 +408,25 @@ test('À l’écran, une parole passe avant une plage « Musique » qui la cheva
   });
   expect(r).toEqual({ a11: 'Une vraie réplique.', a13: 'Une vraie réplique.', a16: true, seule: true, apres: null });
 });
+
+// Question du 2 déc. : un passage dans une autre langue que le français et l'anglais faisait écrire des mots inventés.
+// Comme Netflix : une mention « [en yoruba] » sur le passage, ou rien si Whisper doute.
+test('Autre langue : nom de Whisper → code ; mention « [en …] » / « [in …] » sur tout le passage ; rien si Whisper doute', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const rep = (debut, fin, lp) => ({ debut, fin, texte: 'mots inventés', confiance: { lp, nsp: 0.02 }, mots: [{ t0: debut, t1: fin }] });
+    return {
+      codes: ['spanish', 'Yoruba', 'lingala', 'nynorsk', 'es', 'pt-BR', 'jw', 'klingon', '', null].map((x) => STP.codeLangue(x)),
+      fr: STP.marquerAutreLangue([rep(10, 12, -0.3), rep(12.5, 15, -0.4)], 'yo', 'fr'),
+      en: STP.marquerAutreLangue([rep(3, 4, -0.2)], 'es', 'en'),
+      inconnue: STP.marquerAutreLangue([rep(3, 4, -0.2)], null, 'fr'),
+      doute: STP.marquerAutreLangue([rep(3, 4, -0.5), rep(5, 6, -0.9)], 'yo', 'fr'),   // moyenne -0,7 : rien
+      vide: STP.marquerAutreLangue([], 'yo', 'fr'),
+    };
+  });
+  expect(r.codes).toEqual(['es', 'yo', 'ln', 'nn', 'es', 'pt', 'jv', null, null, null]);
+  expect(r.fr).toEqual([{ debut: 10, fin: 15, texte: '[en yoruba]', autreLangue: 'yo', mots: [] }]);
+  expect(r.en).toEqual([{ debut: 3, fin: 4, texte: '[in Spanish]', autreLangue: 'es', mots: [] }]);
+  expect(r.inconnue[0].texte).toBe('[autre langue]');
+  expect(r.doute).toEqual([]);
+  expect(r.vide).toEqual([]);
+});

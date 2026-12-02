@@ -224,3 +224,24 @@ test('Un fichier déposé sur la vidéo est pris tout de suite', async ({ page }
   await allerA(page, 5.6);
   await expect.poll(() => texteSousTitre(page)).toBe(REPLIQUE_2);
 });
+
+// Question du 2 déc. (capture : une vidéo qui a déjà ses sous-titres dans l'image, au bas) : réglage « Place », en haut.
+test('Place « En haut » : les sous-titres passent en haut de la vidéo, au-dessus de ceux déjà dans l’image ; « En bas » les ramène', async ({ page, fond }) => {
+  const { onglet } = await ouvrirAvecFichier(page, fond);
+  await allerA(page, 5.6);
+  await expect.poll(() => texteSousTitre(page)).toBe(REPLIQUE_2);
+  // Où est le texte, en fraction de la hauteur de la vidéo (0 = en haut, 1 = en bas)
+  const place = () => page.evaluate(() => {
+    const v = document.querySelector('video').getBoundingClientRect();
+    const b = document.querySelector('stp-sous-titres').shadowRoot.querySelector('.boite').getBoundingClientRect();
+    return { haut: +((b.top - v.top) / v.height).toFixed(2), bas: +((b.bottom - v.top) / v.height).toFixed(2) };
+  });
+  const avant = await place();
+  expect(avant.haut).toBeGreaterThan(0.6);   // témoin : en bas par défaut
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { position: 'haut' } });
+  await expect.poll(async () => (await place()).bas, { timeout: 5_000 }).toBeLessThan(0.3);
+  expect((await place()).haut).toBeGreaterThan(0.02);   // pas collé au bord
+  expect(await texteSousTitre(page)).toBe(REPLIQUE_2);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { position: 'bas' } });
+  await expect.poll(async () => (await place()).haut, { timeout: 5_000 }).toBeGreaterThan(0.6);
+});

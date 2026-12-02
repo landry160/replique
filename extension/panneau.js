@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const $ = (s) => document.querySelector(s);
-  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature', deuxLangues: false };
+  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature', deuxLangues: false, position: 'bas' };
   const NOMS_LANGUES = { fr: 'français', en: 'anglais' };
   const params = new URLSearchParams(location.search);
   let ongletId = null, cible = null, reglages = { ...DEFAUTS }, cle = '', auto = true;
@@ -117,6 +117,7 @@
     cocher('langueFilm', reglages.langueFilm === 'fr' || reglages.langueFilm === 'en' ? reglages.langueFilm : 'auto');
     cocher('moteur', reglages.moteur);
     cocher('taille', String(reglages.taille));
+    cocher('position', reglages.position === 'haut' ? 'haut' : 'bas');
     cocher('style', ['boite', 'contour'].includes(reglages.style) ? reglages.style : 'signature');
     const fichier = reglages.source === 'fichier';
     $('#bloc-ia').hidden = fichier;
@@ -262,6 +263,8 @@
     }));
   }
   document.querySelectorAll('input[name="taille"]').forEach((el) => el.addEventListener('change', () => changer({ taille: +el.value })));
+  // En haut : pour une vidéo qui a déjà ses sous-titres dans l'image (question du 2 déc.) ; retenu pour ce site
+  document.querySelectorAll('input[name="position"]').forEach((el) => el.addEventListener('change', () => changer({ position: el.value })));
 
   // Deux langues à la fois : l'autre langue au-dessus de la réplique (pour qui apprend)
   $('#deux-langues').addEventListener('click', () => changer({ deuxLangues: !reglages.deuxLangues }));

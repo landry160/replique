@@ -123,6 +123,10 @@ function langueEntendue(chemin, imposee) {
   // puis du français (vu le 30 nov. sur un épisode en VF). Trois : avec deux extraits chez Groq à la fois, l'anglais
   // est sûr d'être retenu avant la première réponse française (deux faisaient de l'ordre des réponses un hasard)
   if (chemin.startsWith('/groq-intro-en/')) return appelsNn++ < 3 ? 'english' : 'french';
+  // /groq-yo/ : un film en anglais avec un passage en yoruba (question du 2 déc.) : les quatre premiers extraits écoutés
+  // librement sont « entendus » en anglais (assez pour retenir l'anglais malgré un titre en français, puis l'imposer), les
+  // deux suivants en yoruba, puis de nouveau en anglais
+  if (chemin.startsWith('/groq-yo/')) { const n = appelsNn++; return n < 4 || n >= 6 ? 'english' : 'yoruba'; }
   return 'english';
 }
 
@@ -327,7 +331,7 @@ export function demarrer(port = PORT) {
       if (chemin === '/__sante') { res.writeHead(200).end('ok'); return; }
       if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; appelsLents = 0; appelsDesordre = 0; groq = GROQ_DEFAUT(); } json(res, 200, copie); return; }
       if (chemin === '/__groq' && req.method === 'POST') { groq = { ...GROQ_DEFAUT(), ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
-      if (/^\/groq(-nn|-en|-intro-en|-lent|-limite|-desordre)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
+      if (/^\/groq(-nn|-en|-intro-en|-lent|-limite|-desordre|-yo)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
       if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
       if (chemin === '/__amo' && req.method === 'POST') { amo = { rejet: false, refus: false, envois: {}, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }

@@ -124,7 +124,7 @@ test('Pré-écoute avec traduction : anglais vers français', async ({ page, fon
 
 // Vu le 24 nov. sur un film en français : « Traduction indisponible » alors que rien n'était à traduire. Un extrait
 // (musique, bruit) que Whisper croit entendre dans une autre langue ne doit rien faire traduire.
-test('Pré-écoute : un extrait « entendu » dans une autre langue (musique) ne fait rien traduire ; la langue confirmée est imposée', async ({ page, fond }) => {
+test('Pré-écoute : un extrait « entendu » dans une autre langue ne fait rien traduire ni inventer (« [en …] », question du 2 déc.) ; la langue confirmée est imposée', async ({ page, fond }) => {
   await journalApi(true);
   await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: SERVEUR + '/groq-nn/openai/v1' });
   await page.goto('/pages/hls.html?flux=/medias/hls-separe/master.m3u8');   // titre de la page en français
@@ -140,7 +140,11 @@ test('Pré-écoute : un extrait « entendu » dans une autre langue (musique) ne
   expect(journal.filter((j) => j.type === 'traduction')).toEqual([]);         // …et rien n'est envoyé à traduire
   const d = await envoyer(fond, onglet, { type: 'debogage' });
   expect(d.repliques.length).toBeGreaterThan(0);
-  for (const c of d.repliques) { expect(c.orig).toBeNull(); expect(c.texte).toMatch(/^Réplique entendue/); }
+  // L'extrait « norvégien » : une seule mention, jamais traduite ; tout le reste : les phrases, telles quelles
+  const autres = d.repliques.filter((c) => c.autreLangue);
+  expect(autres.map((c) => [c.texte, c.autreLangue])).toEqual([['[en norvégien nynorsk]', 'nn']]);
+  for (const c of d.repliques) expect(c.orig).toBeNull();
+  for (const c of d.repliques.filter((x) => !x.autreLangue)) expect(c.texte).toMatch(/^Réplique entendue/);
   expect(d.langueFilm).toBe('fr');
   expect(d.message).not.toMatch(/Traduction/);
 });

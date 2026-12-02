@@ -226,3 +226,31 @@ test('Le relais laisse passer la pré-écoute : au-delà de 10 transcriptions da
   expect(r).toEqual([true, 'occupe', true]);
   expect((await journalApi()).filter((x) => x.type === 'transcription').length).toBe(11);   // la demande cédée n'est jamais partie
 });
+
+// Question du 2 déc. : un film en anglais avec un passage en yoruba. Avant : l'anglais, retenu puis imposé à Whisper,
+// lui faisait écrire des mots anglais inventés, et l'extrait écouté librement (en yoruba) était traduit comme de
+// l'anglais. Maintenant : « [en yoruba] », jamais traduit, et les extraits suivants sont écoutés librement jusqu'au
+// retour de l'anglais.
+test('Écoute directe, passage dans une autre langue : « [en yoruba] » au lieu de mots inventés, écoute libre jusqu’au retour de l’anglais', async ({ page, fond }) => {
+  test.setTimeout(200_000);
+  const onglet = await ouvrir(page, fond, '/pages/video.html?src=/medias/film.webm&son=1', SERVEUR + '/groq-yo/openai/v1');
+  expect((await envoyer(fond, onglet, { type: 'appliquer', reglages: { ...PRECIS, langueFilm: 'auto', langueSous: 'fr' } })).mode).toBe('precis');
+  await page.evaluate(() => document.querySelector('video').play());
+  // Témoin : Whisper a bien « entendu » du yoruba, puis l'anglais est revenu
+  await expect.poll(async () => { const j = await journalApi(); const t = j.filter((x) => x.type === 'transcription'); const i = t.findIndex((x) => x.entendue === 'yoruba'); return i >= 0 && t.slice(i).some((x) => !x.langue && x.entendue === 'english'); }, { timeout: 140_000, intervals: [1000] }).toBe(true);
+  await expect.poll(async () => (await direct(fond, onglet)).journal.autreLangue || 0, { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
+  const d = await direct(fond, onglet);
+  const marques = d.repliques.filter((c) => c.autreLangue);
+  expect(marques.length).toBeGreaterThanOrEqual(1);
+  for (const c of marques) expect(c.texte).toBe('[en yoruba]');
+  // Le reste : les phrases anglaises, traduites en français comme avant
+  expect(d.repliques.filter((c) => !c.autreLangue && !c.musique).length).toBeGreaterThan(0);
+  // Après le premier extrait en yoruba, l'écoute est libre (sans langue imposée) au moins deux fois sur les trois
+  // suivants (avant : une fois sur trois seulement, le contrôle habituel)
+  const t = (await journalApi()).filter((x) => x.type === 'transcription');
+  const i = t.findIndex((x) => x.entendue === 'yoruba');
+  expect(t.slice(0, i).some((x) => x.langue === 'en')).toBe(true);   // témoin : l'anglais était bien imposé avant le passage
+  expect(t.slice(i + 1, i + 4).filter((x) => !x.langue).length, JSON.stringify(t.map((x) => [x.langue, x.entendue]))).toBeGreaterThanOrEqual(2);
+  // L'anglais revenu (un extrait libre l'entend), il est de nouveau imposé : l'écoute libre ne dure que le passage
+  await expect.poll(async () => { const u = (await journalApi()).filter((x) => x.type === 'transcription'); const k = u.findIndex((x, n) => n > i && !x.langue && x.entendue === 'english'); return k > 0 && u.slice(k + 1).some((x) => x.langue === 'en'); }, { timeout: 40_000, intervals: [1000] }).toBe(true);
+});
