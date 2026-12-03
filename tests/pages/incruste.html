@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Sous-titres dans l'image</title>
+<!-- Une vidéo dont l'image est dessinée ici (canvas → captureStream) : une scène qui bouge (dégradé, formes), et :
+     ?texte=1 : des sous-titres DESSINÉS DANS L'IMAGE en bas (blanc cerné de noir, centrés), une réplique toutes les
+     1,8 s avec un petit vide entre deux (comme un film nigérian sur YouTube, capture du 2 déc.) ;
+     ?logo=1 : un texte fixe en bas, qui ne change jamais (un logo, un bandeau : ce ne sont pas des sous-titres) ;
+     sans rien : la scène seule, avec des formes très contrastées qui passent dans le bas. -->
+<style>
+  body { margin: 0; background: #111; }
+  video { display: block; width: 640px; height: 360px; margin: 20px; background: #000; }
+</style>
+<video id="v" playsinline muted></video>
+<script>
+  const p = new URLSearchParams(location.search);
+  const toile = document.createElement('canvas');
+  toile.width = 1280; toile.height = 720;
+  const g = toile.getContext('2d');
+  const REPLIQUES = ['There shall be showers of blessings', 'Where are you going with that bag?', 'I told you, we leave tonight.', 'Nobody moves until I say so!', 'Mama, please forgive me.', 'Is this the road to the village?', 'Bring the car, quickly.', 'You will not escape this time.'];
+  const debut = performance.now();
+  function dessiner() {
+    const t = (performance.now() - debut) / 1000;
+    // La scène : un dégradé qui tourne, des formes qui passent (dont des bandes très contrastées dans le bas)
+    const gr = g.createLinearGradient(0, 0, 1280, 720);
+    gr.addColorStop(0, `hsl(${(t * 40) % 360}, 55%, 35%)`); gr.addColorStop(1, `hsl(${(t * 40 + 120) % 360}, 60%, 55%)`);
+    g.fillStyle = gr; g.fillRect(0, 0, 1280, 720);
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = `hsl(${(i * 60 + t * 30) % 360}, 70%, ${30 + i * 8}%)`;
+      g.beginPath(); g.arc((i * 230 + t * 120) % 1400 - 60, 200 + i * 70 + Math.sin(t + i) * 60, 70 + i * 6, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = '#f5f5f5'; g.fillRect((t * 200) % 1500 - 200, 560, 60, 160);   // un objet clair qui passe dans le bas
+    g.fillStyle = '#0a0a0a'; g.fillRect((t * 260 + 500) % 1500 - 200, 590, 90, 130);
+    if (p.get('texte') === '1') {
+      const k = Math.floor(t / 1.8), dans = t - k * 1.8;
+      if (dans < 1.5) ecrire(REPLIQUES[k % REPLIQUES.length]);
+    }
+    if (p.get('logo') === '1') ecrire('CHAINE EXEMPLE - EMISSION DU SOIR');
+    requestAnimationFrame(dessiner);
+  }
+  function ecrire(texte) {
+    g.font = 'bold 44px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = '#000'; g.strokeText(texte, 640, 668);
+    g.fillStyle = '#fff'; g.fillText(texte, 640, 668);
+  }
+  dessiner();
+  const v = document.getElementById('v');
+  v.srcObject = toile.captureStream(25);
+  v.play();
+</script>

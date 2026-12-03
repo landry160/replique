@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Réplique",
   "short_name": "Réplique",
-  "version": "0.8.8",
+  "version": "0.8.9",
   "description": "Des sous-titres français ou anglais, calés sur la voix, sur n'importe quelle vidéo : depuis un fichier .srt ou .vtt, ou par l'IA qui écoute le film.",
   "minimum_chrome_version": "135",
   "icons": {
@@ -37,7 +37,7 @@
     },
     {
       "matches": ["<all_urls>"],
-      "js": ["lib/commun.js", "lib/srt.js", "lib/repliques.js", "lib/fmp4.js", "lib/webm.js", "lib/audio.js", "lib/recalage.js", "contenu.js"],
+      "js": ["lib/commun.js", "lib/srt.js", "lib/repliques.js", "lib/fmp4.js", "lib/webm.js", "lib/audio.js", "lib/recalage.js", "lib/incruste.js", "contenu.js"],
       "run_at": "document_start",
       "all_frames": true,
       "match_origin_as_fallback": true

@@ -12,7 +12,7 @@
 
   const F = STP.FREQ;
   // actif : true = allumé par la personne sur ce site, false = éteint par elle, absent = selon « s'active tout seul »
-  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature', deuxLangues: false, position: 'bas' };
+  const DEFAUTS = { actif: undefined, langueSous: /^en/i.test(navigator.language || '') ? 'en' : 'fr', langueFilm: 'auto', source: 'auto', moteur: 'gratuit', decalage: 0, taille: 1, style: 'signature', deuxLangues: false, position: 'auto' };
   const enCadre = window.top !== window;
   // Le site visité (celui de l'onglet), même depuis le cadre d'un lecteur intégré : Chrome le donne (ancestorOrigins) ;
   // Firefox aussi depuis peu (151 l'a ; pas les versions plus anciennes, dès 140) : sinon on le demande au service de
@@ -83,6 +83,7 @@
       // pas « éteint par la personne » ; seul un choix fait avec la 0.2 (v: 2) empêche de partir tout seul.
       if (duSite.v !== 2 && duSite.actif === false) delete duSite.actif;
       reglages = { ...DEFAUTS, ...(d.defauts || {}), ...duSite };
+      if (reglages.position === 'bas' && !duSite.positionChoisie) reglages.position = 'auto';   // « En bas » d'origine (0.8.6 à 0.8.8), pas choisi
       cleGroq = !!String(d.cleGroq || '').trim();
       autoGlobal = d.auto !== false;
     } catch (e) { /* extension rechargée */ }
@@ -340,7 +341,7 @@
       const commandes = this.mesurerCommandes(r);
       const releve = this.video.paused || Date.now() - C.souris < 2600;
       if (this.zone.classList.contains('pause') !== this.video.paused) this.zone.classList.toggle('pause', this.video.paused);   // l'égaliseur s'arrête en pause
-      const enHaut = this.position === 'haut';
+      const enHaut = this.position === 'haut' || (this.position === 'auto' && !!this.incruste);
       const cle = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), this.taille, releve, this.style, Math.round(commandes)].join(',');
       if (cle === this.place) return;
       this.place = cle;
@@ -490,6 +491,7 @@
     C.affichage.taille = +reglages.taille || 1;
     C.affichage.style = reglages.style;
     C.affichage.position = reglages.position;
+    C.affichage.incruste = !!(C.incrustes && C.incrustes.video === C.video && C.incrustes.detecte);
     C.affichage.suivre(C.video);
     C.affichage.positionner();
     return C.affichage;
@@ -597,6 +599,51 @@
     return (autre ? [autre, ...lignes] : lignes).join('\n');
   };
   const lancerBoucle = () => { if (!C.boucle) C.boucle = requestAnimationFrame(boucle); };
+
+  // ---------- Sous-titres déjà dans l'image (demande du 2 déc.) ----------
+  // Place « Auto » : tant que Réplique tourne et que la vidéo joue, un regard sur le bas de l'image toutes les 0,7 s,
+  // sur l'ordinateur (rien n'est gardé ni envoyé). Des répliques déjà dessinées dans l'image (lib/incruste.js) : celles
+  // de Réplique passent en haut, pour toute la vidéo. Image d'un autre site qui ne se laisse pas relire : rien à faire.
+  const INCRUSTE = { pas: 700, part: 0.38, largeur: 480 };
+  class Incrustes {
+    constructor(video) {
+      this.video = video; this.src = video.currentSrc || ''; this.suivi = new STP.SuiviIncruste();
+      this.impossible = false; this.echantillons = 0;
+      this.toile = document.createElement('canvas');
+      this.g = this.toile.getContext('2d', { willReadFrequently: true });
+    }
+    get detecte() { return this.suivi.detecte; }
+    regarder() {
+      const v = this.video;
+      if (this.impossible || this.suivi.detecte || v.paused || v.readyState < 2 || document.hidden || v.mediaKeys) return;
+      // Ni les 10 premières secondes ni les 30 dernières : cartons d'ouverture et générique de fin (texte qui change,
+      // centré) ne sont pas des sous-titres (vu le 2 déc. : le début d'une conférence TED)
+      if (v.currentTime < 10 || (isFinite(v.duration) && v.duration - v.currentTime < 30)) return;
+      const vw = v.videoWidth, vh = v.videoHeight;
+      if (!vw || !vh) return;
+      const H = Math.max(8, Math.round(INCRUSTE.largeur * vh * INCRUSTE.part / vw));
+      if (this.toile.width !== INCRUSTE.largeur || this.toile.height !== H) { this.toile.width = INCRUSTE.largeur; this.toile.height = H; }
+      let img;
+      try {
+        this.g.drawImage(v, 0, vh * (1 - INCRUSTE.part), vw, vh * INCRUSTE.part, 0, 0, INCRUSTE.largeur, H);
+        img = this.g.getImageData(0, 0, INCRUSTE.largeur, H);
+      } catch (e) { this.impossible = true; return; }   // image d'un autre site, sans autorisation : illisible
+      this.echantillons++;
+      if (!this.suivi.ajouter(STP.texteIncruste(img, INCRUSTE.part), v.currentTime)) return;
+      if (C.affichage && C.video === v) { C.affichage.incruste = true; C.affichage.place = ''; }
+      etat('info', 'Cette vidéo a déjà ses sous-titres dans l’image : les miens passent en haut.');
+    }
+    debogage() { return { detecte: this.suivi.detecte, positifs: this.suivi.positifs(), renouvellements: this.suivi.renouvellements(), echantillons: this.echantillons, impossible: this.impossible }; }
+  }
+  setInterval(() => {
+    const v = C.video;
+    if (!v || C.mode === 'arret' || reglages.position !== 'auto') return;
+    if (!C.incrustes || C.incrustes.video !== v || C.incrustes.src !== (v.currentSrc || '')) {
+      C.incrustes = new Incrustes(v);   // une autre vidéo : on regarde de nouveau
+      if (C.affichage && C.affichage.incruste) { C.affichage.incruste = false; C.affichage.place = ''; }
+    }
+    C.incrustes.regarder();
+  }, INCRUSTE.pas);
   // Firefox : la petite fenêtre se regarde souvent depuis un autre onglet. La page cachée n'a plus d'images, donc plus
   // de requestAnimationFrame, et la piste que lit la petite fenêtre ne changeait plus : un minuteur prend le relais
   // tant que la page est cachée (un onglet qui joue du son n'est pas ralenti par Firefox).
@@ -846,6 +893,7 @@
       fichier: C.fichier ? { nom: C.fichier.nom, repliques: C.fichier.repliques.taille, recalage: C.recalage ? C.recalage.etat : null, ...(C.fichier.trouve ? { trouve: true } : {}), ...(C.fichier.souvenir ? { souvenir: true } : {}), memorise: !!C.fichier.memorise } : null,
       cleOS, recherche: C.recherche ? { etat: C.recherche.etat, titre: C.recherche.titre.titre, essais: C.recherche.essais } : null,
       ia: { repliques: C.ia.taille, avance: C.pre ? +C.pre.avance().toFixed(1) : null },
+      incruste: !!(C.incrustes && C.incrustes.video === C.video && C.incrustes.detecte),
     };
   }
   let minuterieRapport = 0, dernierRapport = 0;
@@ -2305,6 +2353,7 @@
       langueFilm: langueDuFilm(), langueEntendue: C.langueEntendue, votes: { ...C.votesLangue },
       fichier: f ? { repliques: f.repliques.taille, echelle: f.echelle || 1, decalage: +reglages.decalage || 0, trouve: !!f.trouve, souvenir: !!f.souvenir, memorise: !!f.memorise } : null,
       recalage: C.recalage ? C.recalage.debogage() : null,
+      incrustes: C.incrustes ? C.incrustes.debogage() : null,
       youtube: YT.dernier ? { pistes: YT.dernier.pistes, choix: YT.dernier.choix, repliques: YT.dernier.repliques, echec: YT.dernier.echec, aucunLecteur: YT.dernier.aucunLecteur } : null,
       recherche: r ? { etat: r.etat, essais: r.essais, annee: !!r.titre.annee, episode: !!r.titre.saison } : null,
       preEcoute: C.pre ? (({ bonjour, pcmRecu, enVol, journal, fiches, avance, couverts, suites }) => ({ bonjour, pcmRecu, enVol, journal, fiches: fiches.map((x) => ({ mime: x.mime, etat: x.etat, codec: x.codec })), avance, couverts: couverts.length,
@@ -2413,7 +2462,7 @@
             repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null, ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}) })),
             pre: C.pre ? C.pre.debogage() : null, secours: !!C.secours, message: C.message, ton: C.ton,
             direct: C.secours instanceof EcouteDirecte ? C.secours.debogage() : null,
-            pip: C.pip ? C.pip.debogage() : null, visible: document.visibilityState, youtube: YT.dernier,
+            pip: C.pip ? C.pip.debogage() : null, visible: document.visibilityState, youtube: YT.dernier, incrustes: C.incrustes ? C.incrustes.debogage() : null,
             langueFilm: langueDuFilm(), langueEntendue: C.langueEntendue, titreVu: C.titre, reconnaissance: C.live ? STP.codeReconnaissance(C.live.de) : null,
             zoneBas: C.affichage ? C.affichage.zone.style.paddingBottom : null, styleBoite: C.affichage ? C.affichage.boite.className : null,
             ponctuation: C.live ? { ...C.live.ponctuation } : null,

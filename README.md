@@ -61,7 +61,7 @@ Une identité à soi, aux couleurs cuivre de Verbe, plutôt qu'une copie de Netf
 - en pré-écoute, **le mot prononcé s'allume en cuivre** et les mots à venir attendent, estompés : on suit la voix d'un coup d'œil (sauf quand le texte est traduit : ses mots ne sont plus ceux de la voix) ;
 - en écoute directe, seuls les **mots nouveaux** apparaissent en fondu ; la ponctuation ajoutée après coup ne fait rien clignoter.
 
-Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne, collées comme sur YouTube) et **Contour** (le blanc contouré classique). Dans tous les cas : deux lignes de 42 caractères au plus (règle de Netflix), taille qui suit la vidéo, texte qui monte au-dessus des commandes du lecteur quand elles sont visibles (pause, souris sur la vidéo). **Place** : en bas, ou **en haut** pour une vidéo qui a déjà ses sous-titres dans l'image (retenu pour chaque site). Une petite pastille en haut à gauche de la vidéo dit ce qui se passe. Le panneau a la même identité cuivre que Verbe, en clair comme en sombre.
+Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne, collées comme sur YouTube) et **Contour** (le blanc contouré classique). Dans tous les cas : deux lignes de 42 caractères au plus (règle de Netflix), taille qui suit la vidéo, texte qui monte au-dessus des commandes du lecteur quand elles sont visibles (pause, souris sur la vidéo). **Place** : **Auto** (0.8.9, le réglage d'origine) : en bas, sauf quand la vidéo a déjà ses sous-titres dessinés dans l'image : Réplique le remarque toute seule et met les siens en haut, pour toute la vidéo ; ou toujours **en bas**, ou toujours **en haut** (retenu pour chaque site). La détection regarde le bas de l'image toutes les 0,7 s, sur l'ordinateur (rien n'est gardé ni envoyé) : une ligne de bords de lettres, centrée, claire sur plus sombre, et au moins 3 lignes différentes en 15 s de vidéo ; ni les 10 premières secondes ni les 30 dernières (cartons d'ouverture, générique). Réglée sur de vraies vidéos YouTube les 2 et 3 déc. : un film nigérian à sous-titres dessinés reconnu (vers 40 s de film ; deux autres, aux répliques plus rares, pas encore dans la minute regardée) ; pas de détection pour deux conférences TED (ni leurs cartons, ni le nom de l'orateur), un journal télévisé (son bandeau) ou de grands titres fixes. L'affichage d'un jeu vidéo centré en bas (Minecraft) est pris pour des sous-titres : ceux de Réplique montent en haut, ce qui évite de le cacher. Une petite pastille en haut à gauche de la vidéo dit ce qui se passe. Le panneau a la même identité cuivre que Verbe, en clair comme en sombre.
 
 ## Les paquets à télécharger (sans boutique)
 
@@ -69,8 +69,8 @@ Deux autres styles dans **Réglages fins** : **Sur fond** (une plaque par ligne,
 
 | Paquet | Pour | Installer |
 |---|---|---|
-| `dist/replique-0.8.8-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
-| `dist/replique-0.8.8-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
+| `dist/replique-0.8.9-chrome-edge.zip` | Chrome, Edge, Brave, Opera, Vivaldi | dézipper, mode développeur, « Charger l'extension non empaquetée » |
+| `dist/replique-0.8.9-firefox.xpi` | Firefox 140 et plus | glisser le fichier dans Firefox : il est **signé par Mozilla** (signature gratuite « non listée », sans apparaître sur la boutique). La version signée se télécharge depuis la page des versions du dépôt ; `npm run paquet` refait un .xpi non signé, à faire signer de nouveau à chaque version |
 
 C'est ce qu'on dépose dans le dépôt (par exemple comme pièces jointes d'une version sur GitHub) ou qu'on envoie à quelqu'un. Pas de boutique, par choix.
 
@@ -106,7 +106,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 1. Ouvre une vidéo (pas Netflix, Disney+ ni Prime Video : leur son est protégé) et lance-la avec le son.
 2. Les sous-titres arrivent tout seuls. La pastille sur la vidéo dit « L'IA écoute… » (gratuit) ou « Pré-écoute : 28 s de sous-titres prêtes d'avance » (précis).
 3. **Texte complet** (0.8.8) : le lien à droite de « Vidéo trouvée » ouvre, dans le panneau latéral du navigateur (Chrome, Edge) ou sa barre latérale (Firefox), tout le texte de la vidéo : chaque phrase à l'heure où elle est dite, la phrase en cours mise en avant et suivie, un clic sur une phrase y ramène la vidéo, et une recherche (sans accents ni majuscules) filtre les phrases. Fichier, sous-titres de YouTube, pré-écoute, écoute en direct (à l'heure où c'est dit, pas celle de l'affichage) et écoute gratuite (chaque phrase finie, ponctuée).
-4. Le panneau (icône) sert à choisir la langue des sous-titres, le moteur, ou à éteindre pour ce site. Le reste est dans **Réglages fins** : langue du film (Auto), décalage, taille, place (en bas, en haut), style, « S'active tout seul ».
+4. Le panneau (icône) sert à choisir la langue des sous-titres, le moteur, ou à éteindre pour ce site. Le reste est dans **Réglages fins** : langue du film (Auto), décalage, taille, place (Auto, en bas, en haut), style, « S'active tout seul ».
 5. Pour un fichier : glisse un `.srt` sur la vidéo.
 
 À vérifier pendant l'essai, parce que les tests automatiques ne le couvrent pas (voir plus bas) :

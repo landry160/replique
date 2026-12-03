@@ -128,7 +128,8 @@ test('Texte complet, écoute en direct : les phrases arrivent au fil de l’éco
   await envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: true, source: 'auto', moteur: 'precis', langueFilm: 'en', langueSous: 'en' } });
   await page.evaluate(() => document.querySelector('video').play());
   const texte = await ouvrirTexte(context, fond, onglet);
-  await expect.poll(async () => (await vue(texte)).lignes.length, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(3);
+  // Trois RÉPLIQUES dans le texte complet (une ligne « ♪ Musique » peut s'y glisser : elle ne compte pas)
+  await expect.poll(async () => (await vue(texte)).lignes.filter((l) => /Réplique entendue/.test(l)).length, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(3);
   const d = (await envoyer(fond, onglet, { type: 'debogage' })).direct;
   const dites = d.repliques.filter((c) => !c.musique).map((c) => c.dit[0]);
   const heures = (await vue(texte)).lignes.filter((l) => /Réplique entendue/.test(l)).map((l) => l.split(' ')[0]);

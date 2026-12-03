@@ -6,7 +6,7 @@
 
 ## Ce que Réplique lit
 Pour trouver la vidéo sur n'importe quel site, Réplique demande l'accès à tous les sites. Sur une page, elle ne lit que :
-- **la vidéo qui joue** (son image pour la petite fenêtre, son son quand l'IA écoute) ;
+- **la vidéo qui joue** (son image pour la petite fenêtre, et le bas de son image pour savoir si la vidéo a déjà ses sous-titres dessinés dedans : regardé sur ton ordinateur, jamais gardé ni envoyé ; son son quand l'IA écoute) ;
 - **le titre de la page**, pour deviner la langue du film et, avec une clé OpenSubtitles, chercher ses sous-titres.
 
 Elle ne lit pas tes formulaires, tes mots de passe ni le reste de la page.
@@ -41,7 +41,7 @@ Landry Tchuente Tchouela, Québec (Canada), auteur de Réplique et responsable d
 
 **In short: Réplique has no server.** The author receives nothing from you: no account, no ads, no trackers, no analytics. What Réplique keeps stays in your browser, on your computer.
 
-**What it reads.** To find the video on any site, Réplique asks for access to all sites. On a page it only reads the playing video (its picture for picture-in-picture, its sound when the AI listens) and the page title (to guess the film's language and, with an OpenSubtitles key, find its subtitles). It does not read your forms, passwords or the rest of the page.
+**What it reads.** To find the video on any site, Réplique asks for access to all sites. On a page it only reads the playing video (its picture for picture-in-picture, and the bottom of its picture to tell whether the video already has subtitles drawn in it: looked at on your computer, never kept or sent; its sound when the AI listens) and the page title (to guess the film's language and, with an OpenSubtitles key, find its subtitles). It does not read your forms, passwords or the rest of the page.
 
 **What stays on your computer.** Your settings, your Groq and OpenSubtitles keys if you save them, and each film's subtitles (file and offset; 40 films at most, "Forget this film" erases them). No video, audio or AI transcript is stored.
 

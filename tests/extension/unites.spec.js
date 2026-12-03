@@ -430,3 +430,100 @@ test('Autre langue : nom de Whisper → code ; mention « [en …] » / « [in �
   expect(r.doute).toEqual([]);
   expect(r.vide).toEqual([]);
 });
+
+// Demande du 2 déc. : la détection des sous-titres déjà dessinés dans l'image. Des images fabriquées ici (1280 × 720),
+// dont on analyse le bas comme le fait Réplique (38 % de la hauteur, réduit à 480 px de large).
+test('Sous-titres dans l’image : une ligne de texte en bas est reconnue sur des fonds variés ; pas une scène, un grillage, un horizon ni un logo dans un coin', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = 1280, H = 720, part = 0.38;
+    const toile = document.createElement('canvas'); toile.width = L; toile.height = H;
+    const g = toile.getContext('2d');
+    const bas = document.createElement('canvas'), gb = bas.getContext('2d', { willReadFrequently: true });
+    const analyser = () => {
+      bas.width = 480; bas.height = Math.round(480 * H * part / L);
+      gb.drawImage(toile, 0, H * (1 - part), L, H * part, 0, 0, bas.width, bas.height);
+      return STP.texteIncruste(gb.getImageData(0, 0, bas.width, bas.height), part).texte;
+    };
+    let graine = 7;
+    const hasard = () => { graine = (graine * 16807) % 2147483647; return graine / 2147483647; };
+    const fonds = {
+      degrade: () => { const d = g.createLinearGradient(0, 0, L, H); d.addColorStop(0, '#24496b'); d.addColorStop(1, '#c58a4a'); g.fillStyle = d; g.fillRect(0, 0, L, H); },
+      scene: () => { g.fillStyle = '#5b6e4f'; g.fillRect(0, 0, L, H); for (let i = 0; i < 160; i++) { g.fillStyle = `hsl(${hasard() * 360}, ${30 + hasard() * 50}%, ${15 + hasard() * 70}%)`; g.fillRect(hasard() * L, hasard() * H, 20 + hasard() * 180, 20 + hasard() * 180); } },
+      clair: () => { g.fillStyle = '#d9d4cc'; g.fillRect(0, 0, L, H); },
+      sombre: () => { g.fillStyle = '#141414'; g.fillRect(0, 0, L, H); },
+    };
+    const ecrire = (texte, { y = 668, taille = 44, couleur = '#fff', contour = true } = {}) => {
+      g.font = `bold ${taille}px Arial, sans-serif`; g.textAlign = 'center';
+      if (contour) { g.lineJoin = 'round'; g.lineWidth = Math.round(taille / 5.5); g.strokeStyle = '#000'; g.strokeText(texte, L / 2, y); }
+      else { g.shadowColor = 'rgba(0,0,0,.9)'; g.shadowBlur = 6; g.shadowOffsetX = 2; g.shadowOffsetY = 2; }
+      g.fillStyle = couleur; g.fillText(texte, L / 2, y);
+      g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetX = 0; g.shadowOffsetY = 0;
+    };
+    const cas = {};
+    fonds.degrade(); ecrire('There shall be showers of blessings'); cas.blancCerneSurDegrade = analyser();
+    fonds.scene(); ecrire('Where are you going with that bag?'); cas.blancCerneSurScene = analyser();
+    fonds.sombre(); ecrire('Nobody moves until I say so!', { couleur: '#ffe14d', contour: false }); cas.jauneOmbreSurSombre = analyser();
+    fonds.scene(); ecrire('Mama, please forgive me.', { taille: 30 }); cas.petitTexte = analyser();
+    fonds.scene(); ecrire('Is this the road to the village?', { y: 612 }); ecrire('No, it is the other way.', { y: 668 }); cas.deuxLignes = analyser();
+    fonds.clair(); ecrire('Bring the car, quickly.', { contour: false }); cas.blancSansContourSurClair = analyser();   // limite connue : rien ne le distingue
+    fonds.scene(); cas.sceneSansTexte = analyser();
+    fonds.sombre(); g.fillStyle = '#f4f4f4'; for (let x = 0; x < L; x += 26) g.fillRect(x, 470, 11, 250); cas.grillage = analyser();   // très contrasté, mais bien trop haut pour une ligne
+    fonds.sombre(); g.fillStyle = '#f4f4f4'; for (let x = 0; x < L; x += 26) g.fillRect(x, 640, 11, 34); cas.rangeeDeTraits = analyser();   // une rangée de traits réguliers, de la hauteur d'une ligne
+    fonds.sombre(); g.fillStyle = '#e8eef5'; g.fillRect(0, 0, L, 560); cas.horizon = analyser();
+    fonds.scene(); g.font = 'bold 30px Arial'; g.textAlign = 'right'; g.lineWidth = 6; g.strokeStyle = '#000'; g.strokeText('CHAINE', L - 30, 690); g.fillStyle = '#fff'; g.fillText('CHAINE', L - 30, 690); cas.logoDansUnCoin = analyser();
+    fonds.degrade(); ecrire('Nobody moves until I say so!', { y: 300 }); cas.texteAuMilieu = analyser();   // pas dans le bas
+    g.fillStyle = '#fff'; g.fillRect(0, 0, L, H); ecrire('New ideas every weekday', { couleur: '#222', contour: false }); cas.cartonSombreSurBlanc = analyser();   // vu le 2 déc. : le carton d'une conférence TED
+    // Une courte rangée de traits clairs irréguliers, entourée de rangées un peu moins denses (une texture qui s'estompe :
+    // une rambarde, une foule au loin) : pas une ligne qui se détache (mesuré le 3 déc. : 24 bords par rangée dedans,
+    // 8 à 12 autour ; sans la règle « autour », elle passait pour du texte)
+    fonds.sombre(); { let gr = 11; const h2 = () => { gr = (gr * 16807) % 2147483647; return gr / 2147483647; }; const traits = (n, y, h) => { for (let k = 0; k < n; k++) { const x = 540 + (k + h2() * 0.6) * (200 / n); g.fillStyle = '#f2f2f2'; g.fillRect(Math.round(x), y, 3 + Math.floor(h2() * 3), h); } }; traits(9, 640, 34); traits(4, 612, 28); traits(4, 674, 28); } cas.textureQuiSEstompe = analyser();
+    // Des colonnes claires irrégulières, très hautes (des arbres, une bibliothèque) : bien trop haut pour une ligne
+    fonds.sombre(); { let x = 300; g.fillStyle = '#f2f2f2'; while (x < 980) { const w = 3 + Math.floor(hasard() * 6); g.fillRect(x, 470, w, 250); x += w + 4 + Math.floor(hasard() * 14); } } cas.colonnesHautes = analyser();
+    // Un titre calé à gauche (un documentaire) : pas centré
+    fonds.scene(); g.font = 'bold 44px Arial'; g.textAlign = 'left'; g.lineWidth = 8; g.lineJoin = 'round'; g.strokeStyle = '#000'; g.strokeText('A journey through the ocean', 70, 668); g.fillStyle = '#fff'; g.fillText('A journey through the ocean', 70, 668); cas.texteAGauche = analyser();
+    // Deux groupes de mots aux deux bouts, rien au milieu (le lieu et la date d'une conférence TED, vu le 2 déc.)
+    fonds.scene(); g.font = 'bold 40px Arial'; g.lineWidth = 8; g.lineJoin = 'round'; g.strokeStyle = '#000'; g.fillStyle = '#fff'; g.textAlign = 'left'; g.strokeText('JUNE 2013', 150, 668); g.fillText('JUNE 2013', 150, 668); g.textAlign = 'right'; g.strokeText('EDINBURGH', 1130, 668); g.fillText('EDINBURGH', 1130, 668); cas.motsAuxDeuxBouts = analyser();
+    return cas;
+  });
+  expect(r).toEqual({
+    blancCerneSurDegrade: true, blancCerneSurScene: true, jauneOmbreSurSombre: true, petitTexte: true, deuxLignes: true,
+    blancSansContourSurClair: false, sceneSansTexte: false, grillage: false, rangeeDeTraits: false, horizon: false, logoDansUnCoin: false, texteAuMilieu: false, cartonSombreSurBlanc: false, textureQuiSEstompe: false, colonnesHautes: false, texteAGauche: false, motsAuxDeuxBouts: false,
+  });
+});
+
+test('Sous-titres dans l’image, sur la durée : des répliques qui changent → décidé ; un logo, ou le nom de l’orateur quelques secondes → non', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = 1280, H = 720, part = 0.38;
+    const toile = document.createElement('canvas'); toile.width = L; toile.height = H;
+    const g = toile.getContext('2d');
+    const bas = document.createElement('canvas'), gb = bas.getContext('2d', { willReadFrequently: true });
+    const image = (texte, teinte) => {
+      g.fillStyle = `hsl(${teinte}, 45%, 40%)`; g.fillRect(0, 0, L, H);
+      if (texte) { g.font = 'bold 44px Arial'; g.textAlign = 'center'; g.lineWidth = 8; g.lineJoin = 'round'; g.strokeStyle = '#000'; g.strokeText(texte, L / 2, 668); g.fillStyle = '#fff'; g.fillText(texte, L / 2, 668); }
+      bas.width = 480; bas.height = Math.round(480 * H * part / L);
+      gb.drawImage(toile, 0, H * (1 - part), L, H * part, 0, 0, bas.width, bas.height);
+      return STP.texteIncruste(gb.getImageData(0, 0, bas.width, bas.height), part);
+    };
+    const REPLIQUES = ['There shall be showers of blessings', 'Where are you going?', 'I told you, we leave tonight.', 'Nobody moves until I say so!'];
+    const repliques = new STP.SuiviIncruste(), logo = new STP.SuiviIncruste(), orateur = new STP.SuiviIncruste();
+    let quand = null;
+    for (let i = 0; i < 40; i++) {
+      const t = 10 + i * 0.7, k = Math.floor(i / 3);
+      // Une réplique toutes les 2,1 s, avec un vide entre deux
+      if (repliques.ajouter(image(i % 3 === 2 ? '' : REPLIQUES[k % REPLIQUES.length], i * 17), t) && quand === null) quand = i;
+      // Un logo, même s'il disparaît par moments (l'image derrière change)
+      logo.ajouter(image(i % 5 === 4 ? '' : 'CHAINE EXEMPLE - EMISSION DU SOIR', i * 17), t);
+      // Le nom de l'orateur, puis le lieu, pendant 10 s, puis plus rien (vu chez TED le 2 déc.)
+      orateur.ajouter(image(i < 7 ? 'KELLY MCGONIGAL' : i < 14 ? 'JUNE 2013    EDINBURGH SCOTLAND' : '', i * 17), t);
+    }
+    return { repliques: repliques.detecte, quand, logo: logo.detecte, positifsLogo: logo.positifs(), renouvLogo: logo.renouvellements(), orateur: orateur.detecte, lignesOrateur: orateur.renouvellements() };
+  });
+  expect(r.repliques).toBe(true);
+  expect(r.quand).toBeGreaterThanOrEqual(20);   // pas avant 15 s de répliques…
+  expect(r.quand).toBeLessThan(28);              // …mais peu après
+  expect(r.logo).toBe(false);
+  expect(r.positifsLogo).toBe(16);   // témoin : le logo est bien vu comme du texte (16 des 20 derniers échantillons)…
+  expect(r.renouvLogo).toBe(1);      // …mais il ne change jamais, même quand il revient
+  expect(r.orateur).toBe(false);
+  expect(r.lignesOrateur).toBe(2);   // témoin : deux lignes différentes vues, en 10 s seulement
+});

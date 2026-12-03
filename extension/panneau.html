@@ -123,9 +123,11 @@
       <fieldset class="rangee">
         <legend>Place</legend>
         <div class="seg">
+          <input type="radio" name="position" id="position-auto" value="auto"><label for="position-auto">Auto</label>
           <input type="radio" name="position" id="position-bas" value="bas"><label for="position-bas">En bas</label>
           <input type="radio" name="position" id="position-haut" value="haut"><label for="position-haut">En haut</label>
         </div>
+        <p id="note-place" class="note" hidden>Cette vidéo a déjà ses sous-titres dans l’image : les miens sont en haut.</p>
       </fieldset>
       <fieldset class="rangee">
         <legend>Style</legend>
@@ -165,7 +167,7 @@
     </details>
   </main>
 
-  <footer class="pied">Réplique 0.8.8 · aucune vidéo n’est gardée ; tes sous-titres restent sur ton ordinateur</footer>
+  <footer class="pied">Réplique 0.8.9 · aucune vidéo n’est gardée ; tes sous-titres restent sur ton ordinateur</footer>
   <script src="lib/cible.js"></script>
   <script src="panneau.js"></script>
 </body>
