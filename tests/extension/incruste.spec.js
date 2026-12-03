@@ -10,7 +10,6 @@ async function ouvrir(page, fond, requete) {
   const onglet = await ongletDe(fond, '/pages/incruste.html');
   await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
   expect((await envoyer(fond, onglet, { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');
-  await envoyer(fond, onglet, { type: 'decalage', valeur: 0 });   // calé à la main : pas d'écoute de cette vidéo sans son
   return onglet;
 }
 // Où est le texte de Réplique, en fraction de la hauteur de la vidéo (0 = en haut) ; null s'il n'y a rien à l'écran
@@ -88,4 +87,21 @@ test('Place choisie « En bas » : Réplique ne regarde plus l’image et reste 
   expect(apres ? apres.echantillons : 0).toBe(vus);   // plus aucun regard sur l'image
   await expect.poll(() => place(page), { timeout: 15_000, intervals: [200] }).not.toBeNull();
   expect(await place(page)).toBeGreaterThan(0.6);
+});
+
+// Vu le 3 déc. : une vidéo tirée d'un flux (appel vidéo, caméra : srcObject), sans son. L'écoute gratuite s'y branchait
+// (captureStream), n'y trouvait pas de son, abandonnait sans refermer : captureStream y rend les pistes mêmes de la
+// vidéo, et le navigateur, en faisant le ménage, arrêtait la vidéo vers 20 s. Réplique écoute maintenant des copies.
+test('Vidéo tirée d’un flux, sans son (appel vidéo, caméra) : Réplique allumée ne la fige pas', async ({ page, fond }) => {
+  test.setTimeout(90_000);
+  await page.goto('/pages/incruste.html');
+  await page.waitForFunction(() => { const v = document.querySelector('video'); return v.readyState >= 2 && !v.paused; });
+  const onglet = await ongletDe(fond, '/pages/incruste.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: true, moteur: 'gratuit', position: 'bas', positionChoisie: true } });
+  // Témoin : l'écoute a bien essayé, et n'a pas trouvé de son
+  await expect.poll(async () => (await envoyer(fond, onglet, { type: 'etat?' })).message, { timeout: 15_000 }).toBe('Aucun son à écouter pour l’instant : lance la vidéo.');
+  // La vidéo continue bien au-delà de 20 s, et sa piste d'image reste vivante
+  await page.waitForFunction(() => document.querySelector('video').currentTime >= 34, null, { timeout: 45_000, polling: 500 });
+  expect(await page.evaluate(() => document.querySelector('video').srcObject.getVideoTracks()[0].readyState)).toBe('live');
 });

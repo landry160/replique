@@ -461,7 +461,6 @@ test('Firefox : sous-titres dessinés dans l’image : Réplique les remarque et
     const video = await ff.onglet(BASE + '/pages/incruste.html?texte=1');
     await ff.attendre(() => envoyer(ff, '/pages/incruste.html', { type: 'etat?' }), { message: 'script de l’extension' });
     expect((await envoyer(ff, '/pages/incruste.html', { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');
-    await envoyer(ff, '/pages/incruste.html', { type: 'decalage', valeur: 0 });   // calé à la main : pas d'écoute de cette vidéo sans son
     await ff.attendre(async () => { const d = await envoyer(ff, '/pages/incruste.html', { type: 'debogage' }); return d && d.incrustes && d.incrustes.detecte; }, { delai: 60_000, pas: 1000, message: 'sous-titres dans l’image détectés' });
     // Le texte de Réplique, dès sa prochaine réplique, est dans le haut de la vidéo
     const place = () => ff.executer(video, () => { const h = document.querySelector('stp-sous-titres'), b = h && h.shadowRoot && h.shadowRoot.querySelector('.boite'); if (!b || !b.textContent.trim()) return null; const v = document.querySelector('video').getBoundingClientRect(), r = b.getBoundingClientRect(); return (r.top + r.height / 2 - v.top) / v.height; });

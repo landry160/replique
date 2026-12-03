@@ -667,6 +667,14 @@
   // marchait, mais Firefox 162 fige la page environ une fois sur trois quand une vidéo dessinée remplace l'originale dans
   // la petite fenêtre (mesuré le 1er déc., même sans Réplique) : pas de copie dans Firefox pour l'instant. Le chemin
   // « toile » reste prêt (dessiner, horloge) pour le jour où Firefox ne fige plus.
+  // Le son et l'image d'une vidéo, pour les écouter ou les copier. Une vidéo tirée d'un flux (appel vidéo, caméra :
+  // srcObject) : des COPIES de ses pistes. captureStream() y rend les pistes mêmes de la vidéo (même identifiant, vérifié
+  // le 3 déc.) : les arrêter, ou les laisser au ramasse-miettes du navigateur, arrêtait la vidéo (figée vers 20 s).
+  function fluxDe(video) {
+    const s = video.srcObject;
+    if (s && typeof s.getTracks === 'function') return new MediaStream(s.getTracks().filter((t) => t.readyState === 'live').map((t) => t.clone()));
+    return video.captureStream();
+  }
   const fluxImages = () => typeof MediaStreamTrackProcessor === 'function' && typeof MediaStreamTrackGenerator === 'function' && typeof VideoFrame === 'function';
   const petiteFenetrePossible = () => typeof HTMLVideoElement.prototype.requestPictureInPicture === 'function' && fluxImages();
   class PetiteFenetre {
@@ -677,7 +685,7 @@
       this.g = this.toile.getContext('2d', { alpha: false });
       this.flux = fluxImages();
       if (this.flux) {
-        try { piste = this.video.captureStream().getVideoTracks()[0]; } catch (e) { throw new Error('lecteur d’un autre site'); }
+        try { piste = fluxDe(this.video).getVideoTracks()[0]; } catch (e) { throw new Error('lecteur d’un autre site'); }
         if (!piste) throw new Error('pas d’image');
         this.source = piste;
       } else {
@@ -995,7 +1003,7 @@
       if (typeof this.video.captureStream !== 'function') throw new Error('Ce navigateur ne permet pas d’écouter le son d’une vidéo.');
       let flux;
       if (capturesBloquees) throw new Error('écoute en pause pendant la petite fenêtre');
-      try { flux = this.video.captureStream(); } catch (e) { throw new Error('Ce site empêche d’écouter le son de la vidéo.'); }
+      try { flux = fluxDe(this.video); } catch (e) { throw new Error('Ce site empêche d’écouter le son de la vidéo.'); }
       this.flux = flux;
       let piste = flux.getAudioTracks()[0];
       if (!piste) {
@@ -1167,7 +1175,7 @@
       if (typeof this.video.captureStream !== 'function') throw new Error('Ce navigateur ne permet pas d’écouter le son d’une vidéo.');
       let flux;
       if (capturesBloquees) throw new Error('écoute en pause pendant la petite fenêtre');
-      try { flux = this.flux = this.video.captureStream(); } catch (e) { throw new Error('Ce site empêche d’écouter le son de la vidéo.'); }
+      try { flux = this.flux = fluxDe(this.video); } catch (e) { throw new Error('Ce site empêche d’écouter le son de la vidéo.'); }
       const ctx = this.ctx = new AudioContext();
       if (typeof ctx.createScriptProcessor !== 'function') { ctx.close(); throw new Error('Ce navigateur ne permet pas d’écouter le son d’une vidéo.'); }
       // ScriptProcessor : déconseillé, mais il marche partout sans charger de module (une page stricte bloquerait celui
@@ -1756,7 +1764,7 @@
     direct() {
       if (this.arrete || this.ctx || capturesBloquees) return;
       let flux, ctx;
-      try { flux = this.flux = this.video.captureStream(); ctx = this.ctx = new AudioContext(); } catch (e) { this.impossible(); return; }
+      try { flux = this.flux = fluxDe(this.video); ctx = this.ctx = new AudioContext(); } catch (e) { this.impossible(); return; }
       this.source = 'lecture';
       const brancher = () => {
         const piste = flux.getAudioTracks()[0];
@@ -1975,6 +1983,9 @@
       // Pas si l'écoute s'est arrêtée d'elle-même (Firefox : langue du film pas téléchargée) : son alerte reste affichée
       if (C.live === live && live.actif && !messageAvant) etat('info', 'L’IA écoute…');
     } catch (e) {
+      // L'écoute ne démarre pas (« aucun son », site fermé) : son branchement sur la vidéo est refermé. Laissé ouvert, il
+      // figeait une vidéo tirée d'un flux, sans son (appel vidéo, caméra), vers 20 s (vu le 3 déc.)
+      try { live.arreter(); } catch (x) { /* rien */ }
       if (C.live === live) C.live = null;
       etat('erreur', (e && e.message) || String(e));
     }
