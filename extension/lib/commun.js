@@ -71,7 +71,8 @@
     if (lps.reduce((a, b) => a + b, 0) / lps.length < STP.SEUIL_AUTRE_LANGUE) return [];
     const nom = STP.nomLangue(code, langueSous);
     const texte = langueSous === 'en' ? (nom ? '[in ' + nom + ']' : '[another language]') : (nom ? '[en ' + nom + ']' : '[autre langue]');
-    return [{ debut: reps[0].debut, fin: reps[reps.length - 1].fin, texte, autreLangue: code || '?', mots: [] }];
+    // Chanté dans cette langue : « ♪ [en yoruba] ♪ » (comme Netflix)
+    return [{ debut: reps[0].debut, fin: reps[reps.length - 1].fin, texte, autreLangue: code || '?', mots: [], ...(reps.every((c) => c.chant) ? { chant: true } : {}) }];
   };
 
   // Sous-titres du lecteur YouTube (demande du 2 déc.) : quelle piste prendre ? Seulement celles du créateur (les

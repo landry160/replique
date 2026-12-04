@@ -46,6 +46,7 @@ h1 {
 .phrase { overflow-wrap: anywhere; }
 .orig { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .ligne.musique .phrase { color: var(--muted); font-style: italic; }
+.ligne.chant .phrase { font-style: italic; }   /* paroles chantées (4 déc.) */
 .ligne[aria-current="true"] { background: var(--primary-soft); color: var(--fg); font-weight: 650; box-shadow: inset 3px 0 0 var(--primary); }
 .ligne[aria-current="true"] .heure { color: var(--text-accent); }
 mark { background: rgba(233, 163, 95, .38); color: inherit; border-radius: 3px; padding: 0 1px; }

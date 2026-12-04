@@ -91,7 +91,7 @@
     'amara\\.org', 'sous-titr(?:es|age)\\s+(?:réalisés|realises|par|fait|st\\W*\\d|soci[ée]t[ée]|fr\\b)', 'radio-canada',
     "merci d'avoir (?:regardé|écouté|suivi)", "n'oubliez pas de (?:vous abonner|liker|mettre un pouce)", 'abonnez-vous',
     'thanks? (?:you )?for watching', 'please subscribe', 'like and subscribe', 'subtitles by', 'transcribed by', 'translated by',
-    '^\\W*♪+\\W*$', '^\\W*$',
+    '^\\W*♪+\\W*$', '^\\W*$', '^\\W*(?:music(?:al)?(?: playing)?|musique|musik)\\W*$',
   ].join('|'), 'i');
 
   function decouper(texte, max) {
@@ -140,7 +140,11 @@
     const res = [];
     const listeMots = (mots || []).filter((m) => m && isFinite(m.start) && isFinite(m.end));
     for (const s of segments || []) {
-      const texte = STP.typo(s.text);
+      // Paroles chantées (demande du 4 déc. : « ♪ les paroles ♪ », comme YouTube) : Whisper les entoure souvent lui-même
+      // de notes de musique. Le texte est gardé sans elles (traduction, mot allumé), marqué « chant » ; l'affichage les
+      // remet. Des notes seules, ou « [Music] » : de la musique sans parole (la plage « Musique » vient du tri voix/musique).
+      const brut = String(s.text || ''), chant = /[♪♫♬]/.test(brut);
+      const texte = STP.typo(brut.replace(/[♪♫♬]+/g, ' '));
       if (!texte || HALLUCINATIONS.test(texte)) continue;
       // Pas une voix selon Whisper lui-même ; très peu sûr ; ou des mots qui se répètent en boucle (compression)
       if ((s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -0.8) continue;
@@ -158,7 +162,7 @@
         const n = p.split(' ').length, h = heures.slice(k, k + n);
         k += n;
         const d = h.length ? h[0].t0 : debut, f = h.length ? Math.max(h[h.length - 1].t1, d + 0.3) : fin;
-        res.push({ debut: debutExtrait + d, fin: debutExtrait + f, texte: p, confiance, mots: h.map((x) => ({ t0: debutExtrait + x.t0, t1: debutExtrait + x.t1 })) });
+        res.push({ debut: debutExtrait + d, fin: debutExtrait + f, texte: p, confiance, mots: h.map((x) => ({ t0: debutExtrait + x.t0, t1: debutExtrait + x.t1 })), ...(chant ? { chant: true } : {}) });
       }
     }
     // Lisibilité : au moins 0,9 s à l'écran, un peu de marge après la voix, jamais de chevauchement

@@ -267,6 +267,72 @@
     return tranche(pcm, a, b, 0) === true;
   };
 
+  // Une voix qui chante, ou qui parle ? (demande du 4 déc. : « ♪ les paroles ♪ », comme YouTube et Netflix) Une voix
+  // qui chante tient ses notes : sa hauteur reste la même un quart de seconde et plus, au vibrato près ; une voix qui
+  // parle glisse sans cesse d'une hauteur à l'autre. Hauteur par la méthode YIN (de Cheveigné et Kawahara, 2002) : à
+  // 8 kHz, trames de 32 ms tous les 10 ms, de 80 à 800 Hz, précisée entre deux échantillons ; lissée par la médiane de
+  // 150 ms (le vibrato et les erreurs d'octave isolées s'effacent). Rend la part du temps voisé passé sur des notes
+  // tenues (moins de NOTE demi-ton d'écart pendant TENUE s et plus) et le temps voisé (s) ; null si moins de 0,5 s.
+  // Indices dans pcm (16 kHz). Réglée le 4 déc. sur 21 vraies vidéos YouTube (banc du scratchpad : conférences en
+  // anglais et en français, scènes de film, a cappella, clips pop et français, piano, rap) : seuil YIN tolérant (0,35 :
+  // plusieurs voix ou un accompagnement brouillent la hauteur), notes d'un demi-ton pendant 0,2 s.
+  const NOTE = 0.5, TENUE = 0.2, YIN = 0.35;
+  STP.notesTenues = function (pcm, a, b) {
+    a = Math.max(0, Math.round(a)); b = Math.min(pcm.length, Math.round(b));
+    if (b - a < F * 0.5) return null;
+    const n = (b - a) >> 1, x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = (pcm[a + 2 * i] + pcm[a + 2 * i + 1]) / 2;
+    const N = 256, H = 80, TMIN = 10, TMAX = 100, d = new Float64Array(TMAX + 2), h = [];
+    for (let p = 0; p + N + TMAX + 1 <= n; p += H) {
+      let e = 0;
+      for (let j = p; j < p + N; j++) e += x[j] * x[j];
+      if (10 * Math.log10(e / N + 1e-12) <= -46) { h.push(NaN); continue; }
+      // Différence, puis différence normalisée cumulée (YIN, étapes 2 et 3)
+      let somme = 0;
+      for (let t = 1; t <= TMAX + 1; t++) {
+        let s = 0;
+        for (let j = p; j < p + N; j++) { const v = x[j] - x[j + t]; s += v * v; }
+        somme += s;
+        d[t] = somme > 0 ? (s * t) / somme : 1;
+      }
+      let tau = -1;
+      for (let t = TMIN; t <= TMAX; t++) {
+        if (d[t] < YIN) { while (t < TMAX && d[t + 1] < d[t]) t++; tau = t; break; }
+      }
+      if (tau < 0) { h.push(NaN); continue; }
+      const den = d[tau - 1] - 2 * d[tau] + d[tau + 1];
+      const fin = den > 0 ? tau + (d[tau - 1] - d[tau + 1]) / (2 * den) : tau;
+      h.push(12 * Math.log2(8000 / fin / 55));
+    }
+    // Un trou de 20 ms au plus dans une note ne la coupe pas
+    for (let i = 1; i < h.length - 1; i++) {
+      if (!isNaN(h[i])) continue;
+      let k = i;
+      while (k < h.length && isNaN(h[k])) k++;
+      if (k - i <= 2 && k < h.length && !isNaN(h[i - 1])) for (let j = i; j < k; j++) h[j] = (h[i - 1] + h[k]) / 2;
+      i = k;
+    }
+    const lisse = h.map((v, i) => {
+      if (isNaN(v)) return NaN;
+      const w = [];
+      for (let j = Math.max(0, i - 7); j <= Math.min(h.length - 1, i + 7); j++) if (!isNaN(h[j])) w.push(h[j]);
+      w.sort((p, q) => p - q);
+      return w[w.length >> 1];
+    });
+    let voisees = 0, tenues = 0, debut = -1, bas = 0, haut = 0;
+    const clore = (i) => { if (debut >= 0 && (i - debut) * 0.01 >= TENUE) tenues += i - debut; debut = -1; };
+    for (let i = 0; i < lisse.length; i++) {
+      const v = lisse[i];
+      if (isNaN(v)) { clore(i); continue; }
+      voisees++;
+      if (debut >= 0 && Math.max(haut, v) - Math.min(bas, v) <= NOTE) { bas = Math.min(bas, v); haut = Math.max(haut, v); continue; }
+      clore(i);
+      debut = i; bas = haut = v;
+    }
+    clore(lisse.length);
+    return { part: voisees ? tenues / voisees : 0, voise: voisees / 100 };
+  };
+
   // Les répliques de Whisper confrontées au son de l'extrait (vu le 30 nov. : « une phrase jamais dite, c'était juste
   // de la musique » ; Whisper invente des phrases sur la musique, parfois très sûr de lui). Demande du 1er déc. : « les
   // paroles doivent toujours primer sur la musique » (des répliques dites sur une musique de fond étaient écartées, et
@@ -274,14 +340,45 @@
   // (STP.pasUneVoix) ; au moindre doute, elle est gardée. Les réponses très peu sûres de Whisper sont déjà écartées
   // (STP.repliquesDepuisWhisper).
   // Les plages sonores de 2,5 s et plus, sans réplique gardée et sans syllabe, deviennent « musique ».
+  // Les paroles chantées (demande du 4 déc. : « ♪ les paroles ♪ », comme YouTube et Netflix), décidées sur l'extrait
+  // entier (8 à 14 s) : ligne par ligne, la moitié des lignes d'une même chanson auraient eu leurs notes. Mesuré sur le
+  // banc (extraits de 10,5 s) : notes tenues sur 30 % du temps voisé = 0 extrait de parole sur 30 pris pour du chant, 71 %
+  // des extraits chantés reconnus ; le rap reste du texte (débit de parole). Quand Whisper a lui-même entouré des
+  // paroles de notes (♪), l'extrait en a déjà la preuve : 20 % suffisent (94 % des extraits chantés).
+  // Une voix qui chante laisse aussi peu de creux (notes tenues, accompagnement) : le tri la prenait parfois pour de la
+  // musique (a cappella, mesuré : 14 fenêtres sur 75), et ses paroles disparaissaient. Sur un son qui n'est pas une voix,
+  // une réplique n'est gardée que si Whisper a dit l'extrait chanté (♪) : une phrase inventée sur une musique ne doit
+  // jamais revenir (30 nov.).
+  STP.CHANT = { part: 0.3, avecNotes: 0.2, voise: 1.5 };
   STP.trierVoixMusique = function (reps, pcm, debutExtrait) {
     const idx = (t) => Math.round((t - debutExtrait) * F);
     const repliques = [];
-    let ecartees = 0;
-    for (const c of reps) {
-      if (STP.pasUneVoix(pcm, idx(c.debut), idx(c.fin))) ecartees++;
-      else repliques.push(c);
+    let ecartees = 0, chantees = 0;
+    const marquees = reps.filter((c) => c.chant);
+    // Mesuré là où Whisper a entendu des paroles (les répliques), pas sur tout l'extrait : une mélodie d'instrument
+    // entre les phrases d'un dialogue tient ses notes, elle aussi, et ne doit pas faire chanter le dialogue
+    let voise = 0, tenu = 0;
+    for (const c of reps) { const m = STP.notesTenues(pcm, idx(c.debut), idx(c.fin)); if (m) { voise += m.voise; tenu += m.part * m.voise; } }
+    const n = voise ? { part: tenu / voise, voise } : null;
+    const passage = !!n && n.voise >= STP.CHANT.voise && n.part >= (marquees.length ? STP.CHANT.avecNotes : STP.CHANT.part);
+    // Chaque réplique : chantée (Whisper l'a dit), une voix, ou un son qui n'est pas une voix. Sur un son qui n'est pas
+    // une voix, une réplique est gardée, chantée, si elle prolonge un passage que Whisper a dit chanté : de proche en
+    // proche, à moins de 1,5 s (les lignes d'une chanson s'enchaînent ; Whisper ne met parfois ses notes qu'à la première)
+    const etats = reps.map((c) => (c.chant ? 'chant' : STP.pasUneVoix(pcm, idx(c.debut), idx(c.fin)) ? 'musique' : 'voix'));
+    if (marquees.length) {
+      for (let change = true; change;) {
+        change = false;
+        reps.forEach((c, i) => {
+          if (etats[i] !== 'musique') return;
+          if (passage || reps.some((m, j) => etats[j] === 'chant' && c.debut < m.fin + 1.5 && c.fin > m.debut - 1.5)) { etats[i] = 'chant'; change = true; }
+        });
+      }
     }
+    reps.forEach((c, i) => {
+      if (etats[i] === 'musique') { ecartees++; return; }
+      if (etats[i] === 'chant' || passage) { repliques.push(c.chant ? c : { ...c, chant: true }); chantees++; return; }
+      repliques.push(c);
+    });
     // Trames sonores (au-dessus de -46 dB) que ne couvre aucune réplique gardée (à 0,2 s près)
     const e = STP.energies(pcm), pas = 0.02, musiques = [];
     const couvert = (t) => repliques.some((c) => t >= c.debut - 0.2 && t <= c.fin + 0.2);
@@ -301,7 +398,7 @@
       else if (debut >= 0 && i - dernier > 10) clore();   // un trou de plus de 0,2 s ferme la plage
     }
     clore();
-    return { repliques, musiques, ecartees };
+    return { repliques, musiques, ecartees, chantees, notes: n ? +n.part.toFixed(2) : null };
   };
 
   // Moment le plus calme entre a et b (indices dans pcm) pour couper sans trancher un mot

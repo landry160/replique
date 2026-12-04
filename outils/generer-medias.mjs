@@ -182,6 +182,9 @@ ffmpeg([...fond, '-i', join(sortie, 'parole.wav'), '-f', 'lavfi', '-i', `anoises
 // Des répliques dans une pièce qui résonne, sur une musique de fond (demande du 1er déc. : les paroles priment)
 execFileSync(process.execPath, [join(ici, 'film-fond.mjs')], { stdio: 'inherit' });
 
+// Une voix qui chante, a cappella (demande du 4 déc. : « ♪ les paroles ♪ », comme YouTube)
+execFileSync(process.execPath, [join(ici, 'film-chant.mjs')], { stdio: 'inherit' });
+
 // Deux pistes de son dans un même fichier (un film « MULTI », VF + VO) : une tonalité continue et la voix, dans les
 // deux ordres, la seconde marquée « par défaut » ; et la voix seule (témoin). Preuve pistes-audio, dans le vrai Chrome.
 {

@@ -182,7 +182,9 @@ async function fausseApi(req, res, chemin) {
     const { duree, zones, debutParle, finParle } = zonesDeParole(champs.file);
     const appel = chemin.startsWith('/groq-desordre/') ? ++appelsDesordre : 0;
     const dire = (i) => (appel ? ['Morceau', `${appel},`, 'réplique', `${i + 1}.`] : ['Réplique', 'entendue', `${i + 1}.`]);
-    const segments = zones.map((z, i) => ({ id: i, seek: 0, start: +z.debut.toFixed(2), end: +z.fin.toFixed(2), text: ' ' + dire(i).join(' '), tokens: [], temperature: 0, avg_logprob: -0.2, compression_ratio: 1.1, no_speech_prob: 0.02 }));
+    // /groq-chant/ : Whisper entoure ses répliques de notes de musique, comme il le fait sur une chanson (demande du 4 déc.)
+    const chante = chemin.startsWith('/groq-chant/');
+    const segments = zones.map((z, i) => ({ id: i, seek: 0, start: +z.debut.toFixed(2), end: +z.fin.toFixed(2), text: ' ' + (chante ? '♪ ' : '') + dire(i).join(' ') + (chante ? ' ♪' : ''), tokens: [], temperature: 0, avg_logprob: -0.2, compression_ratio: 1.1, no_speech_prob: 0.02 }));
     const words = zones.flatMap((z, i) => { const m = dire(i), d = (z.fin - z.debut) / m.length; return m.map((w, k) => ({ word: w, start: +(z.debut + k * d).toFixed(2), end: +(z.debut + (k + 1) * d).toFixed(2) })); });
     if (appel === 1) await new Promise((ok) => setTimeout(ok, 5000));
     const langue = langueEntendue(chemin, champs.language);
@@ -353,7 +355,7 @@ export function demarrer(port = PORT) {
       if (chemin === '/__sante') { res.writeHead(200).end('ok'); return; }
       if (chemin === '/__journal') { const copie = journal.slice(); if (url.searchParams.has('vider')) { journal.length = 0; appelsNn = 0; appelsLents = 0; appelsDesordre = 0; groq = GROQ_DEFAUT(); } json(res, 200, copie); return; }
       if (chemin === '/__groq' && req.method === 'POST') { groq = { ...GROQ_DEFAUT(), ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
-      if (/^\/groq(-nn|-en|-intro-en|-lent|-limite|-desordre|-yo)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
+      if (/^\/groq(-nn|-en|-intro-en|-lent|-limite|-desordre|-yo|-chant)?\//.test(chemin)) { await fausseApi(req, res, chemin); return; }
       if (chemin === '/__opensubtitles' && req.method === 'POST') { os = { candidats: [], quota: false, ...JSON.parse((await lireCorps(req)).toString() || '{}') }; json(res, 200, { ok: true }); return; }
       if (chemin.startsWith('/opensubtitles/')) { await fauxOpenSubtitles(req, res, url, chemin); return; }
       if (chemin === '/api/timedtext') { fauxTimedtext(res, url); return; }

@@ -265,6 +265,9 @@
         '.zone.pause .egaliseur i{animation-play-state:paused}' +
         '@keyframes stp-eg{0%,100%{height:.3em}50%{height:.95em}}' +
         '.boite > span.musique{font-style:italic;opacity:.9}' +
+        // Paroles chantées (demande du 4 déc.) : en italique, entre deux notes cuivrées (hors des mots : le mot allumé suit)
+        '.carte.chant .ligne,.boite > span.chant{font-style:italic}' +
+        '.carte.chant .note{color:#E9A35F;font-style:normal;font-weight:600}' +
         '@media (prefers-reduced-motion:reduce){.puce,.suivi .mot{transition:none}.carte.entree,.mot.nouveau{animation:none}.egaliseur i{animation:none;height:.6em}}';
       const element = (classe, texte) => { const el = document.createElement('div'); el.className = classe; if (texte) el.textContent = texte; return el; };
       this.zone = element('zone');
@@ -386,32 +389,35 @@
       carte.append(barres, libelle);
       this.boite.replaceChildren(carte);
     }
-    afficher(texte, langue, cue, autre) {
+    afficher(texte, langue, cue, autre, chant) {
       if (cue && cue.musique) { this.afficherMusique(langue); return; }
-      if (this.natif) { this.texteNatif(autre && texte ? autre + '\n' + texte : texte); return; }
+      if (this.natif) { this.texteNatif(texteFenetre(texte, autre, chant)); return; }
       this.boite.lang = langue || '';
       const lignes = STP.couperLignes(texte);
       this.mots = null; this.motCourant = -2;
       this.boite.classList.remove('suivi');
       if (!lignes.length) { this.boite.replaceChildren(); this.derniersMots = []; return; }
       // Deux langues : la même réplique dans l'autre langue, au-dessus (jamais découpée en mots : le mot allumé reste sur la principale)
-      const ligneAutre = (balise) => { if (!autre) return []; const el = document.createElement(balise); el.className = (balise === 'div' ? 'ligne ' : '') + 'autre'; el.lang = langue === 'fr' ? 'en' : 'fr'; el.textContent = autre; return [el]; };
+      const ligneAutre = (balise) => { if (!autre) return []; const el = document.createElement(balise); el.className = (balise === 'div' ? 'ligne ' : '') + 'autre'; el.lang = langue === 'fr' ? 'en' : 'fr'; el.textContent = chant ? '♪ ' + autre + ' ♪' : autre; return [el]; };
       if (this.style !== 'signature') {
-        this.boite.replaceChildren(...ligneAutre('span'), ...lignes.map((l) => { const sp = document.createElement('span'); sp.textContent = l; return sp; }));
+        this.boite.replaceChildren(...ligneAutre('span'), ...(chant ? lignesChantees(lignes) : lignes).map((l) => { const sp = document.createElement('span'); sp.textContent = l; if (chant) sp.className = 'chant'; return sp; }));
         this.derniersMots = [];
         return;
       }
       const etaitVide = !this.boite.childElementCount;
       const carte = document.createElement('div');
-      carte.className = 'carte' + (etaitVide ? ' entree' : '');
+      carte.className = 'carte' + (chant ? ' chant' : '') + (etaitVide ? ' entree' : '');
       const spans = [];
       carte.append(...ligneAutre('div'));
-      for (const l of lignes) {
+      const note = () => { const n = document.createElement('span'); n.className = 'note'; n.setAttribute('aria-hidden', 'true'); n.textContent = '♪'; return n; };
+      lignes.forEach((l, k) => {
         const ligne = document.createElement('div');
         ligne.className = 'ligne';
+        if (chant && k === 0) ligne.append(note(), ' ');
         l.split(' ').forEach((m, i) => { if (i) ligne.append(' '); const sp = document.createElement('span'); sp.className = 'mot'; sp.textContent = m; ligne.append(sp); spans.push(sp); });
+        if (chant && k === lignes.length - 1) ligne.append(' ', note());
         carte.append(ligne);
-      }
+      });
       // Écoute en direct : seuls les mots nouveaux apparaissent en fondu. Le texte qui défile, un mot corrigé
       // ou une ponctuation ajoutée (« bonjour » → « Bonjour, ») ne refont pas clignoter ce qui était déjà là.
       const textes = spans.map((s) => motNu(s.textContent)), avant = this.derniersMots;
@@ -511,7 +517,7 @@
         if (r && r.texte && !(r.cue && r.cue.musique)) return r;
         return { texte: '♪', cue: c };
       }
-      if (c) return { texte: c.texte, cue: c, autre: autreTexte(c, null) };
+      if (c) return { texte: c.texte, cue: c, autre: autreTexte(c, null), chant: !!c.chant };
       // Rien de prêt ici : l'écoute en direct prend le relais. Sauf là où la pré-écoute a déjà tout entendu : c'est un
       // silence, et une phrase du relais, dite plus tôt, y serait de trop.
       if (C.secours && !(C.pre && C.pre.couvre(t - (+reglages.decalage || 0)))) return C.secours.affichageA(t);
@@ -525,17 +531,17 @@
     if (C.mode === 'arret' || !C.video || !C.affichage) return;
     if (!C.video.isConnected) { surVideo(); return; }
     C.affichage.positionner();
-    const t = C.video.currentTime, { texte, cue, autre = null } = texteA(t);
+    const t = C.video.currentTime, { texte, cue, autre = null, chant = false } = texteA(t);
     // Redessiner quand le texte change, quand une autre réplique commence (même texte, autres heures de mots),
     // quand sa traduction arrive (deux langues), ou quand le style change
     // (deux plages de musique qui se suivent restent le même indicateur : pas de nouvelle entrée en fondu)
     const memeMusique = cue && cue.musique && C.derniereCue && C.derniereCue.musique;
-    if (texte !== C.dernierTexte || (cue !== C.derniereCue && !memeMusique) || autre !== C.dernierAutre || C.affichage.aRedessiner) {
-      C.dernierTexte = texte; C.derniereCue = cue; C.dernierAutre = autre; C.affichage.aRedessiner = false;
-      C.affichage.afficher(texte, reglages.langueSous, cue, texte ? autre : null);
+    if (texte !== C.dernierTexte || (cue !== C.derniereCue && !memeMusique) || autre !== C.dernierAutre || chant !== C.dernierChant || C.affichage.aRedessiner) {
+      C.dernierTexte = texte; C.derniereCue = cue; C.dernierAutre = autre; C.dernierChant = chant; C.affichage.aRedessiner = false;
+      C.affichage.afficher(texte, reglages.langueSous, cue, texte ? autre : null, chant);
     }
     C.affichage.suivreMots(t - (+reglages.decalage || 0));
-    if (firefox) texteFirefox.poser(C.video, texteFenetre(texte, autre));
+    if (firefox) texteFirefox.poser(C.video, texteFenetre(texte, autre, chant));
     C.boucle = requestAnimationFrame(boucle);
   }
 
@@ -593,10 +599,14 @@
       this.piste = null; this.cue = null; this.texte = ''; this.video = null;
     },
   };
-  // Le texte pour la petite fenêtre de Firefox : les lignes affichées (et la traduction au-dessus, en deux langues)
-  const texteFenetre = (texte, autre) => {
+  // Paroles chantées (demande du 4 déc.) : « ♪ » au début de la première ligne et à la fin de la dernière, comme YouTube
+  // et Netflix (le texte de la réplique, lui, reste sans notes : traduction, mot allumé)
+  const lignesChantees = (lignes) => lignes.map((l, i) => (i === 0 ? '♪ ' : '') + l + (i === lignes.length - 1 ? ' ♪' : ''));
+  // Le texte pour la petite fenêtre de Firefox et le plein écran : les lignes affichées (et la traduction au-dessus)
+  const texteFenetre = (texte, autre, chant) => {
     if (!texte) return '';
-    const lignes = texte === '♪' ? ['♪ ' + (reglages.langueSous === 'en' ? 'Music' : 'Musique') + ' ♪'] : STP.couperLignes(texte);
+    let lignes = texte === '♪' ? ['♪ ' + (reglages.langueSous === 'en' ? 'Music' : 'Musique') + ' ♪'] : STP.couperLignes(texte);
+    if (chant && texte !== '♪') { lignes = lignesChantees(lignes); if (autre) autre = '♪ ' + autre + ' ♪'; }
     return (autre ? [autre, ...lignes] : lignes).join('\n');
   };
   const lancerBoucle = () => { if (!C.boucle) C.boucle = requestAnimationFrame(boucle); };
@@ -788,11 +798,12 @@
       filet.addColorStop(0, 'rgba(224,144,79,0)'); filet.addColorStop(0.5, 'rgba(224,144,79,.85)'); filet.addColorStop(1, 'rgba(224,144,79,0)');
       g.fillStyle = filet;
       g.fillRect(0, h, l, Math.max(1, Math.round(bande * 0.02)));
-      const { texte, cue, autre = null } = texteA(this.video.currentTime);
+      const { texte, cue, autre: autreBrut = null, chant = false } = texteA(this.video.currentTime);
       const langue = reglages.langueSous;
       let lignes = [], couleur = '#F4EEE9';
       if (cue && cue.musique) { lignes = ['♪ ' + (langue === 'en' ? 'Music' : 'Musique') + ' ♪']; couleur = '#E9A35F'; }
-      else if (texte) lignes = STP.couperLignes(texte);
+      else if (texte) lignes = chant ? lignesChantees(STP.couperLignes(texte)) : STP.couperLignes(texte);
+      const autre = chant && autreBrut ? '♪ ' + autreBrut + ' ♪' : autreBrut;
       this.dernier = lignes.join(' / ');
       const deux = autre && lignes.length && !(cue && cue.musique);
       if (!lignes.length) return;
@@ -800,7 +811,7 @@
       const n = lignes.length + (deux ? 1 : 0);
       let taille = Math.min(bande * 0.34, (bande * 0.84) / (n * 1.18)) * (+reglages.taille || 1);
       taille = Math.min(taille, (bande * 0.84) / (n * 1.18));
-      const police = (t) => '600 ' + t.toFixed(1) + 'px "STP Inter","Segoe UI",system-ui,sans-serif';
+      const police = (t) => (chant ? 'italic ' : '') + '600 ' + t.toFixed(1) + 'px "STP Inter","Segoe UI",system-ui,sans-serif';
       g.font = police(taille);
       const plusLarge = Math.max(...lignes.map((x) => g.measureText(x).width));
       if (plusLarge > l * 0.94) { taille *= (l * 0.94) / plusLarge; g.font = police(taille); }
@@ -1315,6 +1326,7 @@
         const tri = STP.trierVoixMusique(reps, pcm, 0);   // phrases inventées sur la musique écartées
         reps = tri.repliques;
         this.journal.ecartees += tri.ecartees;
+        this.journal.chantees = (this.journal.chantees || 0) + tri.chantees;   // paroles chantées (♪), pour le diagnostic
         const entendue = STP.langueCourte(rep.langue);
         voterLangue(entendue, !langue && reps.length > 0);   // un morceau sans voix ne vote pas
         const marques = autreLangueEntendue(rep, !langue, reps);
@@ -1353,7 +1365,7 @@
       cues.sort((a, b) => a.debut - b.debut);
       const debut = Math.min(Math.max(t + 0.1, this.finAffichee), t + 2 * vitesse), d = debut - cues[0].debut;
       // dit : quand c'était dit dans la vidéo (le débogage et les tests le lisent ; l'affichage suit debut et fin)
-      const affichees = cues.map((c) => ({ debut: c.debut + d, fin: c.fin + d, texte: c.texte, dit: [c.debut, c.fin], ...(c.orig ? { orig: c.orig } : {}), ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}) }));
+      const affichees = cues.map((c) => ({ debut: c.debut + d, fin: c.fin + d, texte: c.texte, dit: [c.debut, c.fin], ...(c.orig ? { orig: c.orig } : {}), ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}), ...(c.chant ? { chant: true } : {}) }));
       this.finAffichee = affichees[affichees.length - 1].fin;
       this.journal.retard = +d.toFixed(2);
       this.journal.affichees += affichees.filter((c) => !c.musique).length;
@@ -1380,12 +1392,12 @@
       const c = this.repliques.active(t);
       if (!c) return { texte: '', cue: null };
       if (c.musique) return { texte: '♪', cue: c };
-      return { texte: c.texte, cue: null, autre: reglages.deuxLangues && c.orig ? c.orig : null };
+      return { texte: c.texte, cue: null, autre: reglages.deuxLangues && c.orig ? c.orig : null, chant: !!c.chant };
     }
     debogage() {
       return {
         journal: { ...this.journal }, enVol: this.enVol,
-        repliques: this.repliques.liste.map((c) => ({ debut: +c.debut.toFixed(2), fin: +c.fin.toFixed(2), texte: c.texte, dit: c.dit ? c.dit.map((x) => +x.toFixed(2)) : null, ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}) })),
+        repliques: this.repliques.liste.map((c) => ({ debut: +c.debut.toFixed(2), fin: +c.fin.toFixed(2), texte: c.texte, dit: c.dit ? c.dit.map((x) => +x.toFixed(2)) : null, ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}), ...(c.chant ? { chant: true } : {}) })),
       };
     }
     arreter() {
@@ -1652,6 +1664,7 @@
         const tri = STP.trierVoixMusique(reps, m.pcm, debut);
         reps = tri.repliques;
         this.journal.ecartees = (this.journal.ecartees || 0) + tri.ecartees;
+        this.journal.chantees = (this.journal.chantees || 0) + tri.chantees;   // paroles chantées (♪), pour le diagnostic
         this.journal.musiques = (this.journal.musiques || 0) + tri.musiques.length;
         const entendue = STP.langueCourte(rep.langue);
         // Un extrait sans voix (musique, générique) ne vote pas : la langue que Whisper y « entend » ne veut rien dire
@@ -2403,10 +2416,10 @@
       const a = C.fichier.echelle || 1;
       lignes = C.fichier.repliques.liste.map((c) => ({ debut: a * c.debut + dec, fin: a * c.fin + dec, texte: c.texte }));
     } else if (C.mode === 'precis') {
-      lignes = C.ia.liste.map((c) => ({ debut: c.debut + dec, fin: c.fin + dec, texte: c.texte, orig: c.orig || null, musique: !!c.musique }));
+      lignes = C.ia.liste.map((c) => ({ debut: c.debut + dec, fin: c.fin + dec, texte: c.texte, orig: c.orig || null, musique: !!c.musique, chant: !!c.chant }));
       const s = C.secours;
       // L'écoute en direct affiche ses répliques quelques secondes après la voix : c'est l'heure où elles sont dites qui compte
-      const relais = s instanceof EcouteDirecte ? s.repliques.liste.map((c) => ({ debut: c.dit ? c.dit[0] : c.debut, fin: c.dit ? c.dit[1] : c.fin, texte: c.texte, orig: c.orig || null, musique: !!c.musique }))
+      const relais = s instanceof EcouteDirecte ? s.repliques.liste.map((c) => ({ debut: c.dit ? c.dit[0] : c.debut, fin: c.dit ? c.dit[1] : c.fin, texte: c.texte, orig: c.orig || null, musique: !!c.musique, chant: !!c.chant }))
         : s && s.historique ? lignesGratuites(s) : [];
       for (const r of relais) if (!lignes.some((c) => c.debut < r.fin && c.fin > r.debut)) lignes.push(r);   // le relais, là où la pré-écoute n'a rien
     } else if (C.mode === 'gratuit' && C.live) lignes = lignesGratuites(C.live);
@@ -2414,7 +2427,7 @@
     // Une plage de musique d'un seul tenant, même découpée en morceaux
     lignes = lignes.filter((c, i) => !(c.musique && i > 0 && lignes[i - 1].musique));
     let h = 2166136261;
-    for (const c of lignes) { const s = c.debut.toFixed(2) + '|' + c.texte + '|' + (c.orig || ''); for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); }
+    for (const c of lignes) { const s = c.debut.toFixed(2) + '|' + c.texte + '|' + (c.orig || '') + (c.chant ? '|♪' : ''); for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); }
     return { empreinte: C.mode + ':' + lignes.length + ':' + (h >>> 0).toString(36), lignes };
   }
 
@@ -2481,7 +2494,7 @@
           if (!C.video) return;
           repondre({
             mode: C.mode, temps: C.video.currentTime, texte: C.dernierTexte, natif: !!(C.affichage && C.affichage.natif),
-            repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null, ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}) })),
+            repliques: C.ia.liste.map((c) => ({ debut: +c.debut.toFixed(3), fin: +c.fin.toFixed(3), texte: c.texte, orig: c.orig || null, pretA: c.pretA, mots: c.mots ? c.mots.map((m) => +m.t0.toFixed(3)) : null, ...(c.musique ? { musique: true } : {}), ...(c.autreLangue ? { autreLangue: c.autreLangue } : {}), ...(c.chant ? { chant: true } : {}) })),
             pre: C.pre ? C.pre.debogage() : null, secours: !!C.secours, message: C.message, ton: C.ton,
             direct: C.secours instanceof EcouteDirecte ? C.secours.debogage() : null,
             pip: C.pip ? C.pip.debogage() : null, visible: document.visibilityState, youtube: YT.dernier, incrustes: C.incrustes ? C.incrustes.debogage() : null,

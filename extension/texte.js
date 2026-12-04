@@ -54,10 +54,10 @@
     boutons = new Map();
     const frag = document.createDocumentFragment();
     lignes.forEach((c, i) => {
-      const texte = c.musique ? '♪ Musique' : c.texte;
+      const texte = c.musique ? '♪ Musique' : c.chant ? '♪ ' + c.texte + ' ♪' : c.texte;   // paroles chantées : entre deux notes
       if (q && !plier(texte).includes(q) && !(c.orig && plier(c.orig).includes(q))) return;
       const li = document.createElement('li'), b = document.createElement('button');
-      b.type = 'button'; b.className = 'ligne' + (c.musique ? ' musique' : ''); b.dataset.i = i;
+      b.type = 'button'; b.className = 'ligne' + (c.musique ? ' musique' : '') + (c.chant ? ' chant' : ''); b.dataset.i = i;
       const h = document.createElement('span'); h.className = 'heure'; h.textContent = heure(c.debut);
       const p = document.createElement('span'); p.className = 'phrase'; remplir(p, texte, q);
       if (deuxLangues && c.orig) { const o = document.createElement('span'); o.className = 'orig'; remplir(o, c.orig, q); p.append(o); }

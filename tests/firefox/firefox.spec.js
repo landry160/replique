@@ -575,3 +575,23 @@ test('Firefox sans clé : au retour sur un film déjà vu, son fichier revient t
     await ff.attendre(async () => (await texteAffiche(ff, video)) === 'Anywhere. Even without a file.', { message: 'sous-titres du film retrouvé' });
   });
 });
+
+// Demande du 4 déc. : « ♪ les paroles ♪ » quand on chante, comme YouTube. Dans Firefox, la piste de sous-titres que
+// lit sa petite fenêtre porte aussi les notes (même texte que l'écran).
+test('Firefox : une voix qui chante : la réplique entre deux notes ♪, à l’écran et sur la piste de la petite fenêtre', async () => {
+  await avecFirefox(async (ff) => {
+    await reglerStockage(ff, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+    const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film-chant.webm&son=1');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    expect((await envoyer(ff, '/pages/video.html', { type: 'appliquer', reglages: { actif: true, moteur: 'precis', langueFilm: 'en', langueSous: 'en' } })).mode).toBe('precis');
+    await ff.executer(video, () => document.querySelector('video').play().then(() => true));
+    const lire = () => ff.executer(video, () => {
+      const v = document.querySelector('video'), p = [...v.textTracks].find((x) => x.label === 'Réplique');
+      const h = document.querySelector('stp-sous-titres'), carte = h && h.shadowRoot && h.shadowRoot.querySelector('.boite > .carte');
+      return { piste: p && p.activeCues ? [...p.activeCues].map((c) => c.text).join('|') : '', ecran: carte ? carte.textContent.replace(/\s+/g, ' ').trim() : '', chant: !!(carte && carte.classList.contains('chant')) };
+    });
+    const vu = await ff.attendre(async () => { const x = await lire(); return /^♪ Réplique entendue \d+\. ♪$/.test(x.piste) ? x : null; }, { delai: 45_000, pas: 250, message: 'réplique chantée sur la piste' });
+    expect(vu.chant).toBe(true);
+    expect(vu.ecran).toMatch(/^♪ Réplique entendue \d+\. ♪$/);
+  });
+});

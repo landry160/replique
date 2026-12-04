@@ -527,3 +527,118 @@ test('Sous-titres dans l’image, sur la durée : des répliques qui changent �
   expect(r.orateur).toBe(false);
   expect(r.lignesOrateur).toBe(2);   // témoin : deux lignes différentes vues, en 10 s seulement
 });
+
+// Demande du 4 déc. : « ♪ les paroles ♪ » quand on chante, comme YouTube et Netflix ; « Musique » quand il n'y a que de
+// la musique ; un dialogue sur une musique reste un dialogue. Voix fabriquées ici (16 kHz) : chantée = syllabes tenues
+// sur des notes (vibrato) ; parlée = syllabes courtes dont la hauteur glisse, avec des silences entre elles.
+const VOIX = `
+  window.__voix = (duree, hauteurDe, sonne) => {
+    const F = STP.FREQ, x = new Float32Array(Math.round(duree * F));
+    let phase = 0;
+    for (let i = 0; i < x.length; i++) {
+      const t = i / F, f0 = hauteurDe(t);
+      phase += 2 * Math.PI * f0 / F;
+      if (!sonne(t)) continue;
+      let s = 0;
+      for (let k = 1; k <= 12; k++) { const fk = k * f0, g = Math.exp(-((fk - 700) ** 2) / (2 * 250 ** 2)) + 0.7 * Math.exp(-((fk - 1200) ** 2) / (2 * 300 ** 2)) + 0.15; s += g * Math.sin(k * phase) / k; }
+      x[i] = 0.2 * s;
+    }
+    return x;
+  };
+  // Chantée : notes de 0,45 à 0,7 s, vibrato 6 Hz ± 0,4 demi-ton, 60 ms entre les syllabes
+  window.__chantee = (duree) => {
+    const notes = [220, 247, 262, 294, 262, 247, 220, 196, 220, 262, 294, 330, 294, 262];
+    const b = []; let t = 0, k = 0;
+    while (t < duree) { const d = 0.45 + ((k * 7) % 5) * 0.06; b.push([t, t + d, notes[k++ % notes.length]]); t += d + 0.06; }
+    return __voix(duree, (t) => { const n = b.find((x) => t >= x[0] && t < x[1] + 0.06) || b[b.length - 1]; return n[2] * Math.pow(2, 0.4 * Math.sin(2 * Math.PI * 6 * t) / 12); }, (t) => b.some((x) => t >= x[0] && t < x[1]));
+  };
+  // Parlée : syllabes de 0,15 à 0,25 s dont la hauteur glisse de ± 3 demi-tons, silences de 50 à 120 ms
+  window.__parlee = (duree) => {
+    const s = []; let t = 0, k = 0;
+    while (t < duree) { const d = 0.15 + ((k * 3) % 5) * 0.025, f = 140 * Math.pow(2, (((k * 5) % 7) - 3) / 12), g = ((k * 3) % 7) - 3; s.push([t, t + d, f, g]); t += d + 0.05 + ((k * 2) % 4) * 0.023; k++; }
+    return __voix(duree, (t) => { const y = s.find((b) => t >= b[0] && t < b[1] + 0.12) || s[s.length - 1]; return y[2] * Math.pow(2, (y[3] * (t - y[0]) / (y[1] - y[0])) / 12); }, (t) => s.some((b) => t >= b[0] && t < b[1]));
+  };`;
+
+test('Chant : les notes de Whisper (♪) marquent des paroles chantées, retirées du texte ; des notes seules ou « [Music] », de la musique sans parole', async ({ page }) => {
+  const r = await page.evaluate(() => STP.repliquesDepuisWhisper([
+    { start: 0, end: 2, text: ' ♪ I walk along the river ♪', no_speech_prob: 0.05, avg_logprob: -0.3 },
+    { start: 2, end: 4, text: ' Bonjour à tous.', no_speech_prob: 0.05, avg_logprob: -0.3 },
+    { start: 4, end: 6, text: ' ♪♪', no_speech_prob: 0.05, avg_logprob: -0.3 },
+    { start: 6, end: 8, text: ' [Music]', no_speech_prob: 0.05, avg_logprob: -0.3 },
+    { start: 8, end: 10, text: ' (musique)', no_speech_prob: 0.05, avg_logprob: -0.3 },
+    { start: 10, end: 12, text: ' ♫ Et la nuit tombe', no_speech_prob: 0.05, avg_logprob: -0.3 },
+  ], [], 0).map((c) => ({ texte: c.texte, chant: !!c.chant })));
+  expect(r).toEqual([
+    { texte: 'I walk along the river', chant: true },
+    { texte: 'Bonjour à tous.', chant: false },
+    { texte: 'Et la nuit tombe', chant: true },
+  ]);
+});
+
+test('Chant : une voix qui chante tient ses notes, une voix qui parle glisse (mesure des notes tenues)', async ({ page }) => {
+  await page.evaluate(VOIX);
+  const r = await page.evaluate(() => {
+    const ch = __chantee(8), pa = __parlee(8), F = STP.FREQ;
+    const mesure = (x) => { const m = STP.notesTenues(x, 0, x.length); return { part: +m.part.toFixed(2), voise: +m.voise.toFixed(1) }; };
+    return { chantee: mesure(ch), parlee: mesure(pa), court: STP.notesTenues(ch, 0, 0.3 * F), silence: STP.notesTenues(new Float32Array(3 * F), 0, 3 * F) };
+  });
+  expect(r.chantee.voise).toBeGreaterThan(5);     // témoin : la hauteur est trouvée
+  expect(r.parlee.voise).toBeGreaterThan(3);
+  expect(r.chantee.part).toBeGreaterThan(0.8);
+  expect(r.parlee.part).toBeLessThan(0.2);
+  expect(r.court).toBeNull();                       // trop court pour juger
+  expect(r.silence).toEqual({ part: 0, voise: 0 });
+});
+
+test('Chant : dans le tri voix/musique, les paroles chantées sont marquées ; un dialogue, même sur une mélodie, ne l’est pas ; sur une musique, seulement si Whisper l’a dit', async ({ page }) => {
+  await page.evaluate(VOIX);
+  const r = await page.evaluate(() => {
+    const F = STP.FREQ, sur = { lp: -0.2, nsp: 0.02 };
+    const c = (debut, fin, texte, chant) => ({ debut, fin, texte, confiance: sur, ...(chant ? { chant: true } : {}) });
+    const lignes = (d) => [c(d + 0.2, d + 3.2, 'Première ligne.'), c(d + 3.6, d + 6.6, 'Deuxième ligne.'), c(d + 7, d + 9.8, 'Troisième ligne.')];
+    const tri = (pcm, reps) => { const t = STP.trierVoixMusique(reps, pcm, 50); return { chant: t.repliques.map((x) => !!x.chant), textes: t.repliques.map((x) => x.texte), ecartees: t.ecartees, chantees: t.chantees, notes: t.notes }; };
+    // Un dialogue sur une mélodie d'instrument qui tient ses notes, 6 dB sous la voix (comme une musique de film)
+    const parole = __parlee(10), melodie = new Float32Array(10 * F);
+    for (let i = 0; i < melodie.length; i++) { const t = i / F, f = [262, 330, 392, 330][Math.floor(t / 1.2) % 4]; melodie[i] = 0.1 * Math.sin(2 * Math.PI * f * t) + 0.05 * Math.sin(4 * Math.PI * f * t); }
+    const dialogueSurMelodie = parole.map((x, i) => x + melodie[i]);
+    // Deux phrases, et la mélodie SEULE entre elles (3,2 à 6,6 s) : c'est là qu'une mesure sur tout l'extrait se trompait
+    const entrePhrases = parole.map((x, i) => (i > 3.2 * F && i < 6.6 * F ? 0 : x) + melodie[i]);
+    // Une musique tenue, sans voix (accord continu) : là où Whisper « entend » parfois des paroles
+    const accord = new Float32Array(10 * F);
+    for (let i = 0; i < accord.length; i++) { const t = i / F; accord[i] = 0.12 * (Math.sin(2 * Math.PI * 220 * t) + Math.sin(2 * Math.PI * 277 * t) + Math.sin(2 * Math.PI * 330 * t)); }
+    return {
+      chantee: tri(__chantee(10), lignes(50)),
+      parlee: tri(__parlee(10), lignes(50)),
+      dialogueSurMelodie: tri(dialogueSurMelodie, lignes(50)),
+      entrePhrases: tri(entrePhrases, [c(50.2, 53.2, 'Première phrase.'), c(56.6, 59.8, 'Deuxième phrase.')]),
+      extraitEntier: STP.notesTenues(entrePhrases, 0, entrePhrases.length).part,
+      melodieSeule: STP.notesTenues(melodie, 0, melodie.length).part,
+      accordSansNotes: tri(accord, lignes(50)),
+      melodieSansNotes: tri(melodie, lignes(50)),
+      accordAvecNotes: tri(accord, [c(50.2, 53.2, 'Paroles marquées', true), c(53.6, 56.6, 'Paroles voisines.'), c(57, 59.8, 'Paroles voisines encore.')]),
+    };
+  });
+  expect(r.chantee.chant).toEqual([true, true, true]);                 // chantées : toutes marquées
+  expect(r.chantee.notes).toBeGreaterThan(0.8);
+  expect(r.parlee.chant).toEqual([false, false, false]);               // parlées : aucune
+  expect(r.melodieSeule).toBeGreaterThan(0.5);                         // témoin : la mélodie seule tient bien ses notes…
+  expect(r.dialogueSurMelodie.chant).toEqual([false, false, false]);   // …mais le dialogue par-dessus reste un dialogue
+  expect(r.dialogueSurMelodie.textes).toHaveLength(3);
+  expect(r.extraitEntier).toBeGreaterThanOrEqual(0.3);                 // témoin : mesurée sur tout l'extrait, la mélodie entre les phrases ferait « chanter »…
+  expect(r.entrePhrases.chant).toEqual([false, false]);               // …mesurée là où l'on parle, non
+  expect(r.accordSansNotes.textes).toEqual([]);                        // phrases « entendues » sur une musique : écartées (30 nov.)
+  expect(r.accordSansNotes.ecartees).toBe(3);
+  expect(r.melodieSansNotes.notes).toBeGreaterThan(0.5);               // une mélodie d'instrument tient ses notes…
+  expect(r.melodieSansNotes.textes).toEqual([]);                       // …mais sans les notes de Whisper, rien n'y devient « chanté »
+  expect(r.accordAvecNotes.textes).toEqual(['Paroles marquées', 'Paroles voisines.', 'Paroles voisines encore.']);   // Whisper a dit « chanté » : gardées
+  expect(r.accordAvecNotes.chant).toEqual([true, true, true]);
+});
+
+test('Chant : un passage chanté dans une autre langue reste chanté (« ♪ [en yoruba] ♪ »)', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const rep = (debut, fin, chant) => ({ debut, fin, texte: 'mots', confiance: { lp: -0.3, nsp: 0.02 }, mots: [], ...(chant ? { chant: true } : {}) });
+    return { chante: STP.marquerAutreLangue([rep(10, 12, true), rep(12.5, 15, true)], 'yo', 'fr')[0], parle: STP.marquerAutreLangue([rep(10, 12, true), rep(12.5, 15, false)], 'yo', 'fr')[0] };
+  });
+  expect(r.chante).toEqual({ debut: 10, fin: 15, texte: '[en yoruba]', autreLangue: 'yo', mots: [], chant: true });
+  expect(r.parle.chant).toBeUndefined();
+});
