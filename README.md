@@ -1,3 +1,5 @@
+<img src="logo/replique.svg" width="112" alt="Logo de Réplique">
+
 # Réplique — prototype 0.8
 
 > Code public sous [licence MIT](LICENSE). Ce que Réplique fait de ton son : [CONFIDENTIALITE.md](CONFIDENTIALITE.md).
