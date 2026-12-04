@@ -79,12 +79,14 @@
     return debut < fin ? { debut, fin } : null;
   };
   const ajouterDonnees = SB.prototype.appendBuffer;
+  const enRoute = new WeakSet();   // morceaux que le navigateur range encore (leur place n'est pas connue)
   SB.prototype.appendBuffer = function (donnees) {
     let m = null;
     try { m = copier(this, donnees); } catch (e) { /* jamais bloquer le lecteur */ }
     if (m) {
       const sb = this, avant = plages(sb);
-      try { sb.addEventListener('updateend', () => { try { m.place = gagne(avant, plages(sb)); } catch (e) { /* rien */ } if (m.attendPlace) { m.attendPlace = false; envoyer(m); } }, { once: true }); } catch (e) { /* rien */ }
+      enRoute.add(m);
+      try { sb.addEventListener('updateend', () => { try { m.place = gagne(avant, plages(sb)); } catch (e) { /* rien */ } enRoute.delete(m); if (m.attendPlace) { m.attendPlace = false; envoyer(m); } }, { once: true }); } catch (e) { enRoute.delete(m); }
     }
     return ajouterDonnees.apply(this, arguments);
   };
@@ -148,7 +150,14 @@
     for (const f of fiches.values()) {
       envoyer(decrire(f));
       if (f.init) envoyer(f.init);
-      f.recents.forEach((m, i) => envoyer(i === 0 && f.tronque ? { ...m, rupture: true } : m));
+      f.recents.forEach((m, i) => {
+        const r = i === 0 && f.tronque ? { ...m, rupture: true } : m;
+        // Un morceau MP4 que le navigateur range encore part une fois rangé, avec sa place, comme ceux qui arrivent
+        // ensuite (vu le 4 déc. : Réplique allumée pendant le rangement, il partait sans elle, et un lecteur dont les
+        // heures écrites ne disent pas la place le faisait tomber ailleurs). WebM : dans l'ordre, tout de suite.
+        if (enRoute.has(m) && m.kind === 'data' && !/webm/i.test(f.mime)) { if (r !== m) m.rupture = true; m.attendPlace = true; }
+        else envoyer(r);
+      });
       f.recents = []; f.tronque = false;
     }
   }, true);

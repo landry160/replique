@@ -26,7 +26,7 @@ async function verifier(fond, onglet, depuis, jusqua) {
   const d = await envoyer(fond, onglet, { type: 'debogage' });
   expect(d.mode).toBe('precis');
   const dm = d.pre.journal.dernierMorceau;
-  expect(Math.abs(dm.heure - dm.place)).toBeLessThan(0.1);
+  expect(Math.abs(dm.heure - dm.place), 'dernier morceau : ' + JSON.stringify(dm)).toBeLessThan(0.1);
   return d;
 }
 

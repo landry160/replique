@@ -126,3 +126,45 @@ test('Lecteur en mode « sequence », morceaux datés de zéro : chaque sous-tit
     expect(Math.abs(c.debut - r.debut), 'réplique à ' + r.debut + ' s').toBeLessThanOrEqual(0.3);
   }
 });
+
+// Vu le 4 déc., en cherchant pourquoi « En-tête collé » (videojs.spec) échouait parfois sous charge : Réplique allumée
+// PENDANT que le navigateur range un morceau de son. Le script de la page envoyait ce morceau tout de suite, avant de
+// savoir où le navigateur l'avait rangé, et sa place ne suivait jamais. Avec un lecteur dont les heures écrites ne disent
+// pas la place (mode « sequence », morceaux datés de zéro, ruptures), son son et ses sous-titres tombaient ailleurs.
+// Ici, la page fait elle-même, au milieu du rangement, ce que fait l'extension en s'allumant (même message, envoyé
+// d'un coup) : l'ordre des événements est certain, sans dépendre de la charge.
+test('Réplique allumée pendant que le navigateur range un morceau de son : le morceau part avec la place où il a été rangé', async ({ page }) => {
+  await page.goto('/pages/unites.html');
+  const r = await page.evaluate(async () => {
+    const lire = (u) => fetch(u).then((x) => x.arrayBuffer());
+    const [init, seg] = await Promise.all([lire('/medias/hls-separe/audio/init.mp4'), lire('/medias/hls-separe/audio/seg002.m4s')]);
+    const v = document.createElement('video');
+    document.body.append(v);
+    const ms = new MediaSource();
+    v.src = URL.createObjectURL(ms);
+    await new Promise((ok) => ms.addEventListener('sourceopen', ok, { once: true }));
+    const sb = ms.addSourceBuffer('audio/mp4; codecs="opus"');
+    const range = () => new Promise((ok) => sb.addEventListener('updateend', ok, { once: true }));
+    sb.mode = 'sequence';   // le navigateur range à la suite : l'heure écrite dans le morceau (8 s) ne dit pas sa place (0 s)
+    sb.appendBuffer(init);
+    await range();
+    sb.appendBuffer(seg);   // le morceau part au navigateur…
+    // … et Réplique s'allume pendant qu'il le range : la poignée de main du script de l'extension, d'un coup
+    const recus = [], canal = new MessageChannel();
+    canal.port1.onmessage = (e) => recus.push(e.data);
+    window.dispatchEvent(new MessageEvent('message', { data: { __soustitres: 'port' }, source: window, ports: [canal.port2] }));
+    const pendant = sb.updating;   // témoin : le rangement n'était pas fini
+    await range();
+    await new Promise((ok) => setTimeout(ok, 300));
+    const b = sb.buffered;
+    return { pendant, bonjour: recus.some((m) => m.kind === 'hello'), rangee: b.length ? [b.start(0), b.end(b.length - 1)] : null,
+      morceaux: recus.filter((m) => m.kind === 'data' && !m.init).map((m) => m.place || null) };
+  });
+  expect(r.pendant).toBe(true);
+  expect(r.bonjour).toBe(true);   // témoin : la poignée de main a bien été prise
+  expect(r.rangee[0]).toBeLessThan(0.1);   // témoin : rangé au début, pas à l'heure écrite (8 s)
+  expect(r.morceaux).toHaveLength(1);
+  expect(r.morceaux[0]).not.toBeNull();
+  expect(r.morceaux[0].debut).toBeCloseTo(r.rangee[0], 2);
+  expect(r.morceaux[0].fin).toBeCloseTo(r.rangee[1], 2);
+});
