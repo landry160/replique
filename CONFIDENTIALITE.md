@@ -24,6 +24,7 @@ Aucune vidéo, aucun son, aucun texte de sous-titres de l'IA n'est enregistré.
 | L'IA écoute, mode gratuit (Chrome, Edge) | le son de la vidéo | le service de reconnaissance vocale du navigateur (Google pour Chrome, Microsoft pour Edge). Dans Firefox, la reconnaissance se fait sur l'ordinateur. |
 | Recherche de sous-titres (ta clé OpenSubtitles) | le titre, l'année, la saison et l'épisode, la langue voulue | [OpenSubtitles](https://www.opensubtitles.com) |
 | Une fois par jour au plus | une visite de la page publique des versions, sans ta session GitHub | GitHub |
+| Firefox, une fois par jour | Firefox lui-même demande la liste des versions de Réplique (et télécharge la nouvelle, s'il y en a une), comme pour toute extension qui se met à jour : rien de toi n'est envoyé | GitHub |
 
 La traduction intégrée du navigateur, quand elle existe, se fait sur l'ordinateur.
 
@@ -50,6 +51,7 @@ Landry Tchuente Tchouela, Québec (Canada), auteur de Réplique et responsable d
 - Free mode (Chrome, Edge): the video's sound goes to the browser's speech recognition service (Google for Chrome, Microsoft for Edge). In Firefox, recognition runs on your computer.
 - Subtitle search (your OpenSubtitles key): title, year, season, episode and language go to [OpenSubtitles](https://www.opensubtitles.com).
 - At most once a day: a visit to the public releases page on GitHub, without your GitHub session.
+- Firefox, once a day: Firefox itself fetches Réplique's list of versions from GitHub (and downloads the new one, if any), as for any self-updating extension; nothing about you is sent.
 
 **Your choices.** Turn Réplique off for a site, turn off auto-start, or save no key. Uninstalling erases everything it kept.
 

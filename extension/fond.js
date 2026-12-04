@@ -123,12 +123,37 @@ function enregistrerEtat(msg, exp) {
     if (msg.etat && msg.etat.video) d[cadre] = { ...msg.etat, cadreId: cadre, maj: Date.now() };
     else delete d[cadre];
     await chrome.storage.session.set({ [k]: d });
+    if (!(msg.etat && msg.etat.video && msg.etat.video.lecture)) await appliquerMiseAJour();   // pause, fin, vidéo fermée
     return { ok: true };
   });
 }
 
-chrome.tabs.onRemoved.addListener((id) => { enFile(() => chrome.storage.session.remove(cleOnglet(id))); });
-chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === 'loading' && info.url) enFile(() => chrome.storage.session.remove(cleOnglet(id))); });
+chrome.tabs.onRemoved.addListener((id) => { enFile(async () => { await chrome.storage.session.remove(cleOnglet(id)); await appliquerMiseAJour(); }); });
+chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === 'loading' && info.url) enFile(async () => { await chrome.storage.session.remove(cleOnglet(id)); await appliquerMiseAJour(); }); });
+
+// ---------- Firefox se met à jour tout seul, jamais en plein film (3 déc.) ----------
+// Le paquet Firefox dit où trouver les nouvelles versions (update_url) : Firefox regarde chaque jour et installe la
+// nouvelle tout seul. Vu le 3 déc. : il la pose aussitôt, et les sous-titres du film en cours repartent de zéro (la
+// pré-écoute perd tout le son déjà chargé). Réplique lui demande donc d'attendre (onUpdateAvailable) tant qu'une vidéo
+// joue avec ses sous-titres : la nouvelle version s'installe à la pause, quand la vidéo se ferme, par « Relancer » dans
+// le panneau, ou au prochain démarrage de Firefox. Retenue dans la session : la partie de fond peut s'endormir entre-temps.
+// Chrome et Edge n'en reçoivent pas (extension chargée depuis un dossier : « Mettre à jour Réplique », puis « Relancer »).
+async function videoEnCours() {
+  const tout = await chrome.storage.session.get(null);
+  return Object.keys(tout).some((k) => k.startsWith('onglet-')
+    && Object.values(tout[k] || {}).some((c) => c && c.video && c.video.lecture && c.mode && c.mode !== 'arret'));
+}
+async function appliquerMiseAJour() {
+  const { majPrete } = await chrome.storage.session.get('majPrete');
+  if (!majPrete || await videoEnCours()) return false;
+  chrome.runtime.reload();   // Firefox pose la nouvelle version en relançant l'extension
+  return true;
+}
+if (chrome.runtime.onUpdateAvailable) {
+  chrome.runtime.onUpdateAvailable.addListener((d) => {
+    enFile(async () => { await chrome.storage.session.set({ majPrete: (d && d.version) || '?' }); await appliquerMiseAJour(); });
+  });
+}
 
 function base64VersOctets(b64) {
   const s = atob(b64), u8 = new Uint8Array(s.length);
@@ -460,7 +485,9 @@ async function nouvelleVersion() {
     await chrome.storage.local.set({ versionVue: vue });
   }
   const neuve = !!vue.version && versionPlusRecente(vue.version, actuelle);
-  return { ok: true, actuelle, version: neuve ? vue.version : null, adresse: neuve ? vue.adresse : null };
+  // Firefox a déjà la nouvelle version et attend la fin de la vidéo pour la poser : le panneau propose « Relancer »
+  const { majPrete } = await chrome.storage.session.get('majPrete');
+  return { ok: true, actuelle, version: neuve ? vue.version : null, adresse: neuve ? vue.adresse : null, prete: majPrete || null };
 }
 
 const TRAITEMENTS = {

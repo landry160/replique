@@ -94,6 +94,7 @@
       if (ch.cleGroq) cleGroq = !!String(ch.cleGroq.newValue || '').trim();
       if (ch.cleOpenSubtitles) cleOS = !!String(ch.cleOpenSubtitles.newValue || '').trim();
       if (ch.auto) autoGlobal = ch.auto.newValue !== false;
+      if (ch.films && C.pret) verifierFilmGarde();
     });
   } catch (e) { /* extension rechargée */ }
 
@@ -1893,6 +1894,15 @@
     demarrer();
     return true;
   }
+  // Un film déjà vu : son fichier gardé suffit pour repartir tout seul, même sans clé ni écoute gratuite (Firefox sans
+  // ses langues). Vu le 3 déc. : sans cela, rien ne démarrait au retour sur le film, et « se souvenir » ne servait
+  // qu'avec une clé. Revu au chargement, quand le titre change et quand la liste des films change.
+  async function verifierFilmGarde() {
+    let garde = false;
+    try { const cle = await cleDuFilm(); garde = !!((await chrome.storage.local.get('films')).films || {})[cle]; } catch (e) { /* extension rechargée */ }
+    C.filmGarde = garde;
+    if (garde && peutDemarrerSeul(C.video)) demarrer();
+  }
   async function oublierFilm() {
     const f = C.fichier;
     if (!f || !f.cleFilm) return;
@@ -2296,7 +2306,7 @@
   // (vidéo retirée puis remise par le lecteur, comme YouTube entre deux vidéos) ne compte pas.
   // (Sans écoute gratuite, comme dans Firefox, il faut une clé Groq ou un fichier pour avoir quelque chose à montrer.)
   function peutDemarrerSeul(v) {
-    return C.pret && C.mode === 'arret' && !C.eteint && v && v === C.video && !v.paused && demarrageAuto(v) && (ecouteGratuitePossible || cleGroq || cleOS || !!C.fichier);
+    return C.pret && C.mode === 'arret' && !C.eteint && v && v === C.video && !v.paused && demarrageAuto(v) && (ecouteGratuitePossible || cleGroq || cleOS || !!C.fichier || !!C.filmGarde);
   }
   function surLecture(e) {
     if (!(e.target instanceof HTMLVideoElement)) return;
@@ -2332,6 +2342,7 @@
     if (document.title === C.titre) return;
     const premier = !C.titre;   // première lecture du titre (vide au tout début) : pas une autre vidéo
     C.titre = document.title;
+    if (C.pret) verifierFilmGarde();   // un film se reconnaît d'abord à son titre
     if (premier) return;
     if (C.srcVotes && C.video && (C.video.currentSrc || C.video.src || '') === C.srcVotes) return;
     oublierLangueEntendue();
@@ -2493,5 +2504,6 @@
     C.titre = document.title;
     surVideo();
     if (peutDemarrerSeul(C.video)) demarrer();
+    verifierFilmGarde();
   });
 })();

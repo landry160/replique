@@ -11,11 +11,15 @@ import { deflateRawSync } from 'node:zlib';
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const EXTENSION = join(RACINE, 'extension');
 export const ID_FIREFOX = 'replique@landrytchouela.com';
+// Mises à jour de Firefox (3 déc.) : Firefox lit chaque jour la liste des versions jointe à la dernière version du
+// dépôt public (updates.json, écrite par npm run signer) et installe la nouvelle tout seul. Pas dans le paquet de la
+// fiche publique (addons.mozilla.org) : là, c'est Mozilla qui fait les mises à jour.
+export const ADRESSE_MAJ_FIREFOX = 'https://github.com/landry160/replique/releases/latest/download/updates.json';
 
 // Le manifeste de Firefox, tiré de celui de Chrome : Firefox fait tourner la partie de fond comme une page (pas de
 // « service worker » d'extension), n'a ni document hors écran ni adresses changeantes pour les fichiers de l'extension,
 // et demande un identifiant d'extension (pour la signature de Mozilla). Firefox 140 et plus : la version longue durée (ESR) et la première qui comprend la déclaration de collecte.
-export function manifesteFirefox(m) {
+export function manifesteFirefox(m, { liste = false, majUrl = ADRESSE_MAJ_FIREFOX } = {}) {
   const f = JSON.parse(JSON.stringify(m));
   f.background = { scripts: [m.background.service_worker] };
   f.permissions = (f.permissions || []).filter((p) => p !== 'offscreen' && p !== 'sidePanel');
@@ -27,7 +31,9 @@ export function manifesteFirefox(m) {
   // Firefox la montre à l'installation ; sans elle, pas de signature.
   // Pas Android : Réplique n'y a jamais été essayée, et la boutique l'y annonçait (1er déc.). Mozilla ne laisse pas
   // retirer Android d'une version dont le manifeste le déclare : c'est donc ici.
-  f.browser_specific_settings = { gecko: { id: ID_FIREFOX, strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } } };
+  const gecko = { id: ID_FIREFOX, strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } };
+  if (!liste) gecko.update_url = majUrl;
+  f.browser_specific_settings = { gecko };
   return f;
 }
 
@@ -120,7 +126,10 @@ C'est tout. L'icône ouvre le panneau : langue des sous-titres, fichier .srt ou 
   Les raccourcis se changent dans Modules complémentaires → roue dentée → « Gérer les raccourcis ».
 
 METTRE À JOUR
-  Glisse le nouveau fichier .xpi dans Firefox.
+  Rien à faire : Firefox regarde chaque jour s'il existe une nouvelle version de Réplique et l'installe tout seul.
+  Jamais pendant une vidéo qui a ses sous-titres : elle attend la pause, ou que la vidéo se ferme.
+  Pour la chercher tout de suite : Modules complémentaires (about:addons) → roue dentée → « Rechercher des mises à jour ».
+  Avant la 0.8.11, Firefox ne savait pas où regarder : glisse le nouveau fichier .xpi dans Firefox, une dernière fois.
 
 ` + commun(version);
 
@@ -169,13 +178,14 @@ function paquet(dossier, nomFichier, entrees) {
 }
 
 // dossier : dist/ par défaut ; les tests fabriquent ailleurs (sinon ils écraseraient le .xpi signé par Mozilla rangé dans dist/)
-export function fabriquerPaquet(dossier = join(RACINE, 'dist')) {
+// liste : le paquet de la fiche publique de Firefox (sans adresse de mises à jour). majUrl : pour les tests.
+export function fabriquerPaquet(dossier = join(RACINE, 'dist'), { liste = false, majUrl } = {}) {
   const manifeste = JSON.parse(readFileSync(join(EXTENSION, 'manifest.json'), 'utf8'));
   const version = manifeste.version;
   const source = fichiers(EXTENSION).map((p) => ({ nom: relative(EXTENSION, p).split(sep).join('/'), donnees: readFileSync(p) }));
   const chrome = paquet(dossier, `replique-${version}-chrome-edge.zip`, [...source, { nom: 'LISEZ-MOI.txt', donnees: texte(LISEZ_MOI_CHROME(version)) }]);
   const firefox = paquet(dossier, `replique-${version}-firefox.xpi`, [
-    ...source.map((e) => (e.nom === 'manifest.json' ? { nom: e.nom, donnees: Buffer.from(JSON.stringify(manifesteFirefox(manifeste), null, 2) + '\n', 'utf8') } : e)),
+    ...source.map((e) => (e.nom === 'manifest.json' ? { nom: e.nom, donnees: Buffer.from(JSON.stringify(manifesteFirefox(manifeste, { liste, majUrl }), null, 2) + '\n', 'utf8') } : e)),
     { nom: 'LISEZ-MOI.txt', donnees: texte(LISEZ_MOI_FIREFOX(version)) },
   ]);
   return { version, chrome, firefox, chemin: chrome.chemin, fichiers: chrome.fichiers };

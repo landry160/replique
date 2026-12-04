@@ -2,12 +2,15 @@
 // Edition (piloté par WebDriver BiDi, voir bidi.mjs), avec les mêmes pages et la même fausse API de Groq que pour Chrome.
 // Lancer : npm run test:firefox (Firefox Developer Edition doit être installé ; variable FIREFOX pour un autre chemin).
 import { test, expect } from '@playwright/test';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { lancerFirefox, UUID } from './bidi.mjs';
-import { fabriquerPaquet } from '../../outils/paquet.mjs';
+import { fabriquerPaquet, zip } from '../../outils/paquet.mjs';
+import { lireZip } from '../../outils/signer.mjs';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SRT = readFileSync(join(RACINE, 'tests', 'medias', 'film.srt'), 'utf8');
@@ -466,5 +469,109 @@ test('Firefox : sous-titres dessinés dans l’image : Réplique les remarque et
     const place = () => ff.executer(video, () => { const h = document.querySelector('stp-sous-titres'), b = h && h.shadowRoot && h.shadowRoot.querySelector('.boite'); if (!b || !b.textContent.trim()) return null; const v = document.querySelector('video').getBoundingClientRect(), r = b.getBoundingClientRect(); return (r.top + r.height / 2 - v.top) / v.height; });
     const p = await ff.attendre(place, { delai: 20_000, message: 'une réplique à l’écran' });
     expect(p).toBeLessThan(0.3);
+  });
+});
+
+// Le 3 déc. : dix versions en trois jours, chacune installée à la main dans Firefox. Le paquet Firefox dit maintenant où
+// trouver les nouvelles versions (update_url → updates.json joint à chaque version GitHub) : Firefox les installe tout
+// seul. Mais jamais en plein film : une nouvelle version posée pendant la lecture faisait repartir les sous-titres de
+// zéro. Ici, la version suivante est servie par un petit serveur, comme le ferait GitHub ; Firefox la cherche comme
+// il le fait chaque jour (même fonction que sa minuterie).
+test('Firefox se met à jour tout seul, mais attend la pause d’une vidéo qui a ses sous-titres', async () => {
+  const dossier = mkdtempSync(join(tmpdir(), 'replique-maj-'));
+  let suivante = null, liste = null, telechargements = 0;
+  const serveur = createServer((req, res) => {
+    if (req.url.startsWith('/updates.json')) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(liste)); return; }
+    if (req.url.startsWith('/suivante.xpi')) { telechargements++; res.setHeader('Content-Type', 'application/x-xpinstall'); res.end(suivante); return; }
+    res.statusCode = 404; res.end();
+  });
+  await new Promise((ok) => serveur.listen(0, '127.0.0.1', ok));
+  const adresse = 'http://127.0.0.1:' + serveur.address().port;
+  // La version installée : le vrai paquet (avec l'adresse des mises à jour du petit serveur). La suivante : la même,
+  // un numéro plus haut.
+  const p = fabriquerPaquet(dossier, { majUrl: adresse + '/updates.json' });
+  const actuelle = p.version, prochaine = actuelle.replace(/\d+$/, (n) => String(+n + 1));
+  const fichiersXpi = lireZip(readFileSync(p.firefox.chemin));
+  const manifeste = JSON.parse(fichiersXpi['manifest.json']);
+  expect(manifeste.browser_specific_settings.gecko.update_url).toBe(adresse + '/updates.json');
+  suivante = zip(Object.entries({ ...fichiersXpi, 'manifest.json': Buffer.from(JSON.stringify({ ...manifeste, version: prochaine }, null, 2)) }).map(([nom, donnees]) => ({ nom, donnees })));
+  liste = { addons: { 'replique@landrytchouela.com': { updates: [{ version: prochaine, update_link: adresse + '/suivante.xpi', update_hash: 'sha256:' + createHash('sha256').update(suivante).digest('hex') }] } } };
+
+  // Firefox de test : mises à jour permises (adresse http locale), extension installée pour de bon (pas « temporaire » :
+  // Firefox ne met jamais à jour une extension temporaire)
+  const ff = await lancerFirefox({ 'extensions.update.enabled': true, 'extensions.checkUpdateSecurity': false, 'xpinstall.signatures.required': false });
+  try {
+    await ff.envoyer('webExtension.install', { extensionData: { type: 'archivePath', path: p.firefox.chemin }, 'moz:permanent': true });
+    // Après une mise à jour, l'ancienne page d'outil meurt avec l'ancienne version : on en rouvre une
+    const outil = async () => { ff.outil = await ff.onglet(`moz-extension://${UUID}/traduction.html`); return ff.outil; };
+    // La version qui tourne, lue dans Firefox lui-même : sans ouvrir d'onglet (une page qui se charge, c'est un moment
+    // libre où Réplique pose la mise à jour : la sonde masquait l'oubli de la pause, mutation survivante du 3 déc.)
+    const arbre = await ff.envoyer('browsingContext.getTree', { 'moz:scope': 'chrome' });
+    const fenetre = arbre.contexts.find((c) => /browser\.xhtml/.test(c.url));
+    const dansFirefox = async (expression) => (await ff.envoyer('script.evaluate', { expression, target: { context: fenetre.context }, awaitPromise: true })).result;
+    const versionQuiTourne = async () => (await dansFirefox('(() => { const p = WebExtensionPolicy.getByID("replique@landrytchouela.com"); return p ? p.extension.version : null; })()')).value;
+    const session = () => ff.executer(ff.outil, async () => {
+      const s = await browser.storage.session.get(null);
+      return { majPrete: s.majPrete || null, cadres: Object.keys(s).filter((k) => k.startsWith('onglet-')).flatMap((k) => Object.values(s[k])) };
+    });
+    await outil();
+    // Une clé (fausse API) : au retour sur le film, Réplique repart d'elle-même et retrouve son fichier
+    await reglerStockage(ff, { adresseVersions: BASE + '/depot/releases/latest', cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+    expect(await versionQuiTourne()).toBe(actuelle);
+
+    // Une vidéo joue avec ses sous-titres (fichier .srt), en boucle, avec le son
+    const video = await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    expect((await envoyer(ff, '/pages/video.html', { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');
+    await ff.executer(video, () => { const v = document.querySelector('video'); v.loop = true; return v.play().then(() => true); });
+    await ff.attendre(async () => (await session()).cadres.some((c) => c.video && c.video.lecture && c.mode === 'fichier'), { message: 'la lecture est connue de la partie de fond' });
+
+    // Firefox cherche les mises à jour (comme sa minuterie quotidienne) : il trouve la suivante et la télécharge…
+    const r = await dansFirefox('(async () => { const { AddonManagerPrivate } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs"); await AddonManagerPrivate.backgroundUpdateCheck(); return true; })()');
+    expect(r.value).toBe(true);
+    await ff.attendre(async () => (await session()).majPrete === prochaine, { message: 'nouvelle version téléchargée et retenue' });
+    expect(telechargements).toBe(1);
+    // … mais la vidéo joue : l'ancienne version reste, et ses sous-titres aussi
+    await new Promise((ok) => setTimeout(ok, 2000));
+    expect(await versionQuiTourne()).toBe(actuelle);
+    await allerA(ff, video, 5.6);
+    await ff.attendre(async () => (await texteAffiche(ff, video)) === 'Anywhere. Even without a file.', { message: 'sous-titres pendant l’attente' });
+    expect(await versionQuiTourne()).toBe(actuelle);
+
+    // Pause : la nouvelle version s'installe aussitôt…
+    await ff.executer(video, () => { document.querySelector('video').pause(); return true; });
+    await ff.attendre(async () => (await versionQuiTourne()) === prochaine, { delai: 15_000, message: 'nouvelle version posée à la pause' });
+    // … et le film reprend avec ses sous-titres (Firefox remet le script dans l'onglet ouvert ; le film retrouve son fichier)
+    await outil();
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de la nouvelle version dans l’onglet' });
+    await ff.executer(video, () => document.querySelector('video').play().then(() => true));
+    await allerA(ff, video, 5.6);
+    await ff.attendre(async () => (await texteAffiche(ff, video)) === 'Anywhere. Even without a file.', { delai: 20_000, message: 'sous-titres après la mise à jour' });
+    expect((await session()).majPrete).toBeNull();   // la session de la nouvelle version est neuve
+  } finally { await ff.fermer(); serveur.close(); }
+});
+
+// Le 3 déc. : sans clé Groq ni langues de Firefox, rien ne repartait tout seul au retour sur un film déjà vu, même avec
+// son fichier gardé (« se souvenir » ne servait qu'avec une clé). Son fichier gardé suffit maintenant.
+test('Firefox sans clé : au retour sur un film déjà vu, son fichier revient tout seul ; un film jamais vu ne démarre rien', async () => {
+  await avecFirefox(async (ff) => {
+    const adresse = BASE + '/pages/video.html?src=/medias/film.webm&son=1';
+    const video = await ff.onglet(adresse);
+    const etat = () => envoyer(ff, '/pages/video.html', { type: 'etat?' });
+    await ff.attendre(etat, { message: 'script de l’extension' });
+    // Témoin : sans clé, un film jamais vu ne démarre rien (pas d'alerte « ajoute ta clé » sur chaque vidéo)
+    await ff.executer(video, () => document.querySelector('video').play().then(() => true));
+    await new Promise((ok) => setTimeout(ok, 1500));
+    expect((await etat()).mode).toBe('arret');
+    // Un fichier déposé : il est gardé pour ce film
+    expect((await envoyer(ff, '/pages/video.html', { type: 'fichier', nom: 'film.srt', texte: SRT })).mode).toBe('fichier');
+    await ff.attendre(async () => { const e = await etat(); return e.fichier && e.fichier.memorise; }, { message: 'fichier gardé' });
+    // On revient sur le film (la page se recharge) : il repart tout seul, avec son fichier
+    await ff.aller(video, adresse);
+    await ff.attendre(etat, { message: 'script au retour' });
+    await ff.executer(video, () => document.querySelector('video').play().then(() => true));
+    await ff.attendre(async () => { const e = await etat(); return e.fichier && e.fichier.souvenir ? e.message : null; }, { message: 'film retrouvé' });
+    await allerA(ff, video, 5.6);
+    await ff.attendre(async () => (await texteAffiche(ff, video)) === 'Anywhere. Even without a file.', { message: 'sous-titres du film retrouvé' });
   });
 });

@@ -115,3 +115,20 @@ test('Fichiers déjà remplacés par une version plus récente : le panneau prop
   await autre.waitForTimeout(800);
   await expect(autre.locator('#nouvelle-version')).toBeHidden();
 });
+
+// Firefox (3 déc.) : il a déjà téléchargé la nouvelle version, mais attend la fin de la vidéo pour la poser (voir le test
+// Firefox « se met à jour tout seul »). Le panneau le dit, et « Relancer » la pose tout de suite.
+test('Nouvelle version déjà téléchargée, qui attend la fin de la vidéo : le panneau propose « Relancer »', async ({ page, fond, context }) => {
+  await page.goto('/pages/video.html?src=/medias/film.webm');
+  const id = fond.url().split('/')[2];
+  // La version en ligne n'est pas plus récente, les fichiers non plus : seule l'attente peut faire paraître la ligne
+  await fond.evaluate((a) => chrome.storage.local.set({ adresseVersions: a }).then(() => chrome.storage.local.remove('versionVue')), SERVEUR + '/depot/releases/latest?v=0.0.1');
+  await fond.evaluate(() => chrome.storage.session.set({ majPrete: '9.9.11' }));
+  const panneau = await context.newPage();
+  await panneau.addInitScript(() => { window.__relances = 0; chrome.runtime.reload = () => { window.__relances++; }; });
+  await panneau.goto(`chrome-extension://${id}/panneau.html`);
+  await expect(panneau.locator('#texte-version')).toHaveText('Réplique 9.9.11 est prête');
+  await expect(panneau.locator('#nouvelle-version .aller')).toHaveText('Relancer');
+  await panneau.click('#nouvelle-version');
+  expect(await panneau.evaluate(() => window.__relances)).toBe(1);
+});

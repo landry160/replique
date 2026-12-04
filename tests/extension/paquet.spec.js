@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fabriquerPaquet, manifesteFirefox } from '../../outils/paquet.mjs';
+import { lireZip } from '../../outils/signer.mjs';
 import { SRT, SERVEUR, RACINE } from './fixture.js';
 
 test('Paquet à télécharger : un ZIP qui se dézippe, s’installe dans Chrome et affiche des sous-titres', async () => {
@@ -73,7 +74,8 @@ test('Paquet Firefox : le même code, avec le manifeste que Firefox attend', () 
   expect(f.side_panel).toBeUndefined();
   expect(f.sidebar_action).toEqual({ default_panel: 'texte.html', default_title: 'Réplique : texte complet', default_icon: chrome.action.default_icon, open_at_install: false });
   expect(f.browser_specific_settings.gecko_android).toBeUndefined();   // pas annoncée sur Android (jamais essayée)
-  expect(f.browser_specific_settings.gecko).toEqual({ id: 'replique@landrytchouela.com', strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } });
+  expect(f.browser_specific_settings.gecko).toEqual({ id: 'replique@landrytchouela.com', strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] },
+    update_url: 'https://github.com/landry160/replique/releases/latest/download/updates.json' });   // mises à jour toutes seules (3 déc.)
   // Aucun fichier de l'extension visible des sites (la police passe par le service de fond, depuis le 27 nov.)
   expect(chrome.web_accessible_resources).toBeUndefined();
   expect(f.web_accessible_resources).toBeUndefined();
@@ -83,4 +85,19 @@ test('Paquet Firefox : le même code, avec le manifeste que Firefox attend', () 
   const { firefox } = fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-paquet-')));
   expect(firefox.chemin).toMatch(/-firefox.xpi$/);
   expect(firefox.fichiers).toContain('LISEZ-MOI.txt');
+});
+
+// Le 3 déc. : Firefox se met à jour tout seul. Son paquet lui dit où regarder chaque jour (la liste jointe à la dernière
+// version du dépôt, écrite par npm run signer) ; celui de la fiche publique, non : là, c'est Mozilla qui met à jour.
+test('Paquet Firefox : il dit où trouver les nouvelles versions ; celui de la fiche publique non ; celui de Chrome jamais', () => {
+  const manifesteDe = (chemin) => JSON.parse(lireZip(readFileSync(chemin))['manifest.json']);
+  const p = fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-paquet-')));
+  expect(manifesteDe(p.firefox.chemin).browser_specific_settings.gecko.update_url).toBe('https://github.com/landry160/replique/releases/latest/download/updates.json');
+  expect(manifesteDe(p.chrome.chemin)).not.toHaveProperty('browser_specific_settings');
+  const liste = fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-paquet-')), { liste: true });
+  const gecko = manifesteDe(liste.firefox.chemin).browser_specific_settings.gecko;
+  expect(gecko.id).toBe('replique@landrytchouela.com');   // témoin : c'est bien le manifeste de Firefox
+  expect(gecko).not.toHaveProperty('update_url');
+  expect(readFileSync(p.firefox.chemin).length).toBeGreaterThan(0);
+  expect(lireZip(readFileSync(p.firefox.chemin))['LISEZ-MOI.txt'].toString('utf8')).toContain('Firefox regarde chaque jour s\'il existe une nouvelle version');
 });

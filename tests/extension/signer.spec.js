@@ -4,9 +4,10 @@
 import { test, expect } from '@playwright/test';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
+import { createHash } from 'node:crypto';
 import { fabriquerPaquet, zip } from '../../outils/paquet.mjs';
-import { signer, verifierSignature, jeton, lireZip, texteSimple } from '../../outils/signer.mjs';
+import { signer, verifierSignature, jeton, lireZip, texteSimple, listeMisesAJour } from '../../outils/signer.mjs';
 import { SERVEUR, journalApi } from './fixture.js';
 
 const API = SERVEUR + '/amo/api/v5';
@@ -85,4 +86,20 @@ test('Jeton de Mozilla : HS256, émis par la clé, valable 60 s, un nonce neuf �
   expect(tete).toEqual({ alg: 'HS256', typ: 'JWT' });
   expect({ iss: corps.iss, iat: corps.iat, exp: corps.exp }).toEqual({ iss: 'user:1:1', iat: 1000, exp: 1060 });
   expect(lire(b)[1].jti).not.toBe(corps.jti);
+});
+
+// Le 3 déc. : la liste que Firefox lit chaque jour (update_url du paquet) pour se mettre à jour tout seul. Écrite après la
+// signature et jointe à la version GitHub avec le .xpi signé : son adresse doit être celle de ce fichier, et son
+// empreinte celle du fichier SIGNÉ (Firefox refuse un fichier qui ne correspond pas).
+test('Liste des mises à jour de Firefox : la version, l’adresse du .xpi joint à sa version GitHub, l’empreinte du fichier signé', () => {
+  const p = fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-signer-')));
+  const signe = Buffer.from('un fichier .xpi signé par Mozilla');
+  const l = listeMisesAJour(p.version, signe);
+  expect(Object.keys(l.addons)).toEqual(['replique@landrytchouela.com']);
+  const [u, ...autres] = l.addons['replique@landrytchouela.com'].updates;
+  expect(autres).toEqual([]);
+  expect(u.version).toBe(p.version);
+  expect(u.update_link).toBe('https://github.com/landry160/replique/releases/download/v' + p.version + '/' + basename(p.firefox.chemin));
+  expect(u.update_hash).toBe('sha256:' + createHash('sha256').update(signe).digest('hex'));
+  expect(u.update_hash).not.toBe('sha256:' + createHash('sha256').update(readFileSync(p.firefox.chemin)).digest('hex'));   // pas celle du non signé
 });

@@ -436,6 +436,8 @@
       if (plusRecente(disque.version, chrome.runtime.getManifest().version)) { annoncer('Réplique ' + disque.version + ' est prête', 'Relancer', () => chrome.runtime.reload()); return; }
     } catch (e) { /* rien */ }
     const r = await chrome.runtime.sendMessage({ type: 'version?' }).catch(() => null);
+    // Firefox l'a déjà téléchargée et attend qu'aucune vidéo ne joue : un clic la pose tout de suite
+    if (r && r.prete) { annoncer('Réplique ' + (r.prete === '?' ? '' : r.prete + ' ') + 'est prête', 'Relancer', () => chrome.runtime.reload()); return; }
     if (!r || !r.version || !r.adresse) return;
     annoncer('Réplique ' + r.version + ' est disponible', 'Mettre à jour', () => chrome.tabs.create({ url: r.adresse }));
   }

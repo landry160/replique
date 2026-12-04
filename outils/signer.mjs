@@ -2,7 +2,8 @@
 // Demande du 27 nov. : « je ne veux plus passer par moi pour la signature ».
 //
 //   npm run signer              → fabrique les paquets, fait signer le .xpi, le vérifie, le range dans dist/
-//   npm run signer -- --publier → et l'ajoute à la version GitHub v<version> (créée avant par la publication)
+//   npm run signer -- --publier → et l'ajoute à la version GitHub v<version> (créée avant par la publication), avec
+//                                  updates.json : la liste que Firefox lit chaque jour pour se mettre à jour tout seul
 //   npm run signer -- --liste   → canal « listé » : la fiche publique (outils/fiche-firefox.json, CONFIDENTIALITE.md)
 //                                  est envoyée d'abord, puis la version (licence MIT), revue par Mozilla (go du 1er déc.)
 //
@@ -11,7 +12,7 @@
 //   ou variables d'environnement AMO_JWT_ISSUER et AMO_JWT_SECRET.
 // API v5 d'addons.mozilla.org (doc lue le 27 nov.) : envoi (canal « unlisted »), validation, version, signature
 // (fichier « public »), téléchargement. Chaque appel porte un jeton JWT HS256 valable une minute.
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { homedir } from 'node:os';
@@ -23,6 +24,14 @@ import { fabriquerPaquet, ID_FIREFOX } from './paquet.mjs';
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const API_DEFAUT = 'https://addons.mozilla.org/api/v5';
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// La liste des versions que Firefox lit chaque jour (adresse « update_url » du paquet, voir paquet.mjs) : la nouvelle
+// version, l'adresse de son .xpi signé sur sa version GitHub, et l'empreinte de ce fichier (Firefox refuse un fichier
+// qui ne correspond pas). Jointe à chaque version : « latest/download/updates.json » mène toujours à la dernière.
+export const DEPOT = 'https://github.com/landry160/replique';
+export function listeMisesAJour(version, signe) {
+  return { addons: { [ID_FIREFOX]: { updates: [{ version, update_link: DEPOT + '/releases/download/v' + version + '/replique-' + version + '-firefox.xpi', update_hash: 'sha256:' + createHash('sha256').update(signe).digest('hex') }] } } };
+}
 
 // Jeton d'API de Mozilla : HS256, émetteur = la clé, nonce unique, valable 60 s (Mozilla accepte 5 min au plus)
 export function jeton(cle, secret, maintenant = Math.floor(Date.now() / 1000)) {
@@ -147,7 +156,7 @@ async function principal() {
     console.error('Clés d’API de Mozilla introuvables.\nCrée-les sur https://addons.mozilla.org/developers/addon/api/key/ puis range-les dans\n  ' + join(homedir(), '.replique', 'amo.json') + '  →  { "cle": "user:…", "secret": "…" }');
     process.exit(2);
   }
-  const p = fabriquerPaquet();
+  const p = fabriquerPaquet(undefined, { liste });   // la fiche publique : sans adresse de mises à jour (Mozilla les fait)
   const v = p.version, xpi = p.firefox.chemin;
   const fiche = liste ? JSON.parse(readFileSync(join(RACINE, 'outils', 'fiche-firefox.json'), 'utf8')) : null;
   const confidentialite = liste ? texteSimple(readFileSync(join(RACINE, 'CONFIDENTIALITE.md'), 'utf8')) : null;
@@ -160,13 +169,20 @@ async function principal() {
   renameSync(xpi, nonSigne);
   writeFileSync(xpi, signe);
   console.log('Signé par Mozilla et vérifié : ' + basename(xpi) + ' (' + signe.length + ' octets ; non signé gardé à côté)');
+  const joints = [xpi];
+  if (!liste) {
+    const maj = join(dirname(xpi), 'updates.json');
+    writeFileSync(maj, JSON.stringify(listeMisesAJour(v, signe), null, 2) + '\n');
+    joints.push(maj);
+    console.log('Liste des mises à jour de Firefox : ' + basename(maj) + ' (version ' + v + ')');
+  }
   if (publier) {
     const gh = ['gh', join(process.env.LOCALAPPDATA || '', 'Microsoft/WinGet/Packages/GitHub.cli_Microsoft.Winget.Source_8wekyb3d8bbwe/bin/gh.exe')]
       .find((c) => spawnSync(c, ['--version'], { encoding: 'utf8' }).status === 0);
     if (!gh) { console.error('GitHub CLI (gh) introuvable : ajoute le fichier à la main.'); process.exit(4); }
-    const r = spawnSync(gh, ['release', 'upload', 'v' + v, xpi, '--clobber', '--repo', 'landry160/replique'], { encoding: 'utf8', cwd: RACINE });
+    const r = spawnSync(gh, ['release', 'upload', 'v' + v, ...joints, '--clobber', '--repo', 'landry160/replique'], { encoding: 'utf8', cwd: RACINE });
     if (r.status !== 0) { console.error('Ajout à la version v' + v + ' impossible : ' + (r.stderr || r.stdout)); process.exit(5); }
-    console.log('Ajouté à la version GitHub v' + v + '.');
+    console.log('Ajouté à la version GitHub v' + v + ' : ' + joints.map((j) => basename(j)).join(', ') + '.');
   }
 }
 
