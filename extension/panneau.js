@@ -363,7 +363,8 @@
       const ok = await SR.install({ langs: manquantes, processLocally: true });
       if (!ok) { etatL.textContent = 'Firefox n’a pas pu télécharger les langues. Réessaie plus tard.'; return; }
       // La page revérifie : c'est elle qui dira si l'écoute gratuite marche maintenant
-      const r = await envoyer({ type: 'reverifier-ecoute' });
+      // 10 s au plus : une page qui ne répond pas ne laisse plus le panneau sur « Téléchargement… » (vu le 7 déc.)
+      const r = await Promise.race([envoyer({ type: 'reverifier-ecoute' }), attendre(10_000).then(() => null)]);
       etatL.textContent = r && r.ecouteGratuite
         ? 'Langues prêtes : Firefox écoute maintenant gratuitement, sur ton ordinateur.'
         : 'Téléchargé, mais Firefox ne l’annonce pas encore : rouvre ce panneau dans un moment.';

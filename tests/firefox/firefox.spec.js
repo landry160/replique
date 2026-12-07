@@ -614,3 +614,29 @@ test('Firefox : nouvelle version annoncée seulement quand Firefox peut l’inst
     expect(await panneau()).toBe('Réplique 9.9.9 est disponible');
   });
 });
+
+// Vu le 7 déc. (bouclier : ce test-ci resté 7 min) : Firefox ne répond parfois jamais quand on lui demande si ses
+// langues sont là. Réplique l'attendait sans fin : le panneau restait sur « Téléchargement… » (et la page attendait
+// avant de démarrer). Maintenant 5 s au plus côté page (10 s côté panneau, en secours).
+test('Firefox 162 : Firefox ne répond pas sur ses langues : le panneau ne reste pas bloqué sur « Téléchargement… »', async () => {
+  await avecFirefox(async (ff) => {
+    await ff.onglet(BASE + '/pages/video.html?src=/medias/film.webm&son=1');
+    await ff.attendre(() => envoyer(ff, '/pages/video.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    // La reconnaissance de Firefox ne répondra plus jamais (pour le script de Réplique dans la page)
+    await ff.executer(ff.outil, async () => {
+      const t = (await browser.tabs.query({})).find((x) => (x.url || '').includes('/pages/video.html'));
+      await browser.scripting.executeScript({ target: { tabId: t.id }, func: () => { window.SpeechRecognition.available = () => new Promise(() => {}); } });
+      return true;
+    });
+    const tab = await ff.executer(ff.outil, async () => (await browser.tabs.query({})).find((x) => (x.url || '').includes('/pages/video.html')).id);
+    const panneau = await ff.onglet(`moz-extension://${UUID}/panneau.html?onglet=${tab}`);
+    await ff.attendre(() => ff.executer(panneau, () => !document.querySelector('#bloc-langues-ff').hidden), { message: 'carte des langues' });
+    await ff.executer(panneau, () => { window.SpeechRecognition.install = async () => true; return true; });
+    const t0 = Date.now();
+    await cliquer(ff, panneau, '#telecharger-langues');
+    const fini = await ff.attendre(() => ff.executer(panneau, () => { const t = document.querySelector('#etat-langues').textContent; return /^Téléchargé|^Langues prêtes|^Échec|^Firefox n/.test(t) ? t : null; }), { delai: 20_000, message: 'fin malgré Firefox muet' });
+    expect(fini).toBe('Téléchargé, mais Firefox ne l’annonce pas encore : rouvre ce panneau dans un moment.');
+    expect(Date.now() - t0).toBeLessThan(9_000);   // la page a renoncé après 5 s (le secours du panneau, lui, attend 10 s)
+    expect((await envoyer(ff, '/pages/video.html', { type: 'etat?' })).ecouteGratuite).toBe(false);
+  });
+});

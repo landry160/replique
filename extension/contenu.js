@@ -41,7 +41,12 @@
     try {
       if (typeof SR.available !== 'function') { ecouteGratuitePossible = false; return; }
       const codes = ['fr-FR', 'en-US'];
-      const etats = await Promise.all(codes.map((l) => SR.available({ langs: [l], processLocally: true })));
+      // 5 s au plus (vu le 7 déc. : Firefox ne répondait parfois jamais ; Réplique attendait cette réponse avant de
+      // démarrer, et le panneau restait sur « Téléchargement… ») : sans réponse, pas d'écoute gratuite
+      const etats = await Promise.race([
+        Promise.all(codes.map((l) => SR.available({ langs: [l], processLocally: true }))),
+        new Promise((ok, ko) => setTimeout(() => ko(new Error('Firefox ne répond pas')), 5000)),
+      ]);
       languesFirefox = Object.fromEntries(codes.map((l, i) => [l, etats[i]]));
       reconnaissanceLocale = etats.includes('available');
       ecouteGratuitePossible = reconnaissanceLocale;
