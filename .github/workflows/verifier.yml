@@ -4,6 +4,8 @@
 name: Vérifier
 on:
   push:
+    # Une proposition de Dependabot se vérifie une seule fois (pull_request), pas deux : un seul courriel si elle échoue.
+    branches-ignore: ['dependabot/**']
   pull_request:
 permissions:
   contents: read
