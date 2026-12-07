@@ -89,13 +89,14 @@ test('En-tête collé devant chaque morceau : le son chargé avant l’activatio
   test.setTimeout(90_000);
   const onglet = await ouvrirColle(page, fond, 12);   // 3 morceaux de 4 s chargés avant qu'on allume
   await envoyer(fond, onglet, { type: 'appliquer', reglages: PRECIS });
-  // Sans lire la vidéo : seul le son gardé avant l'activation peut être couvert, du début du film
+  // Sans lire la vidéo : seul le son gardé avant l'activation peut être couvert, du début du film… jusqu'au-delà de 8 s.
+  // Les deux lus ensemble, à la fin : vu le 7 déc. (bouclier), lire la fin au premier extrait couvert la ratait parfois
+  // (le dernier morceau, encore en cours de rangement à l'activation, part une fois rangé : son extrait arrive après)
   await expect.poll(async () => {
     const d = await envoyer(fond, onglet, { type: 'debogage' });
-    return d.pre && d.pre.couverts.length ? Math.min(...d.pre.couverts.map((c) => c[0])) : null;
-  }, { timeout: 30_000, intervals: [500] }).toBeLessThan(1);
-  const d = await envoyer(fond, onglet, { type: 'debogage' });
-  expect(Math.max(...d.pre.couverts.map((c) => c[1]))).toBeGreaterThan(8);
+    if (!d.pre || !d.pre.couverts.length) return null;
+    return { debut: Math.min(...d.pre.couverts.map((c) => c[0])) < 1, auDela8: Math.max(...d.pre.couverts.map((c) => c[1])) > 8 };
+  }, { timeout: 30_000, intervals: [500] }).toEqual({ debut: true, auDela8: true });
 });
 
 // Diagnostic de la 0.7.6 (même lecteur) : son décodé, mais aucun extrait envoyé (« morceaux: 0 ») : son mal daté.
