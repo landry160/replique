@@ -595,3 +595,22 @@ test('Firefox : une voix qui chante : la réplique entre deux notes ♪, à l’
     expect(vu.ecran).toMatch(/^♪ Réplique entendue \d+\. ♪$/);
   });
 });
+
+// Vu le 7 déc. : la 0.8.13 était sur GitHub, mais Mozilla relisait encore son .xpi à la main ; le panneau de Firefox
+// annonçait quand même « Réplique 0.8.13 est disponible ». Firefox ne croit maintenant que la liste des mises à jour,
+// jointe à une version seulement avec le .xpi signé.
+test('Firefox : nouvelle version annoncée seulement quand Firefox peut l’installer (liste des mises à jour), pas d’après la page de GitHub', async () => {
+  await avecFirefox(async (ff) => {
+    const panneau = async () => {
+      const p = await ff.onglet(`moz-extension://${UUID}/panneau.html`);
+      await new Promise((ok) => setTimeout(ok, 1500));
+      return ff.executer(p, () => { const b = document.getElementById('nouvelle-version'); return b.hidden ? null : document.getElementById('texte-version').textContent; });
+    };
+    // Témoin : GitHub a bien une version plus récente (9.9.9) ; mais sa liste des mises à jour n'existe pas encore
+    await reglerStockage(ff, { adresseVersions: BASE + '/depot/releases/latest', adresseMaj: BASE + '/depot/updates.json?absent=1', versionVue: null });
+    expect(await panneau()).toBeNull();
+    // Le .xpi signé et sa liste arrivent : là, la ligne paraît
+    await reglerStockage(ff, { adresseMaj: BASE + '/depot/updates.json', versionVue: null });
+    expect(await panneau()).toBe('Réplique 9.9.9 est disponible');
+  });
+});

@@ -471,16 +471,35 @@ function versionPlusRecente(a, b) {
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
   return false;
 }
+// Firefox (vu le 7 déc.) : une version GitHub peut exister avant que Mozilla ait signé son .xpi (la 0.8.13 est partie en
+// relecture manuelle) : le panneau annonçait une mise à jour que Firefox ne pouvait pas installer. Firefox lit donc la
+// liste des mises à jour (updates.json, jointe seulement avec le .xpi signé) : la version qu'elle donne, il peut
+// l'installer. Paquet de la boutique de Mozilla (sans adresse de mises à jour) : Mozilla s'en charge, rien n'est annoncé.
+async function versionFirefox(gecko, d) {
+  const adresse = d.adresseMaj || gecko.update_url;
+  if (!adresse) return null;
+  const r = await fetch(adresse, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+  const j = r.ok ? await r.json() : null;
+  const u = j && j.addons && j.addons[gecko.id] && (j.addons[gecko.id].updates || []).slice(-1)[0];
+  if (!u || !/^\d+\.\d+\.\d+$/.test(String(u.version))) return null;
+  return { version: u.version, adresse: (d.adresseVersions || ADRESSE_VERSIONS).replace(/\/latest$/, '/tag/v' + u.version) };
+}
 async function nouvelleVersion() {
-  const actuelle = chrome.runtime.getManifest().version;
-  const d = await chrome.storage.local.get(['versionVue', 'adresseVersions']);
+  const manifeste = chrome.runtime.getManifest(), actuelle = manifeste.version;
+  const gecko = (manifeste.browser_specific_settings || {}).gecko;
+  const d = await chrome.storage.local.get(['versionVue', 'adresseVersions', 'adresseMaj']);
   let vue = d.versionVue;
   if (!vue || !(Date.now() - vue.quand < 24 * 3600_000)) {
     vue = { quand: Date.now(), version: null, adresse: null };
     try {
-      const r = await fetch(d.adresseVersions || ADRESSE_VERSIONS, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-      const m = r.ok && /\/releases\/tag\/v?(\d+\.\d+\.\d+)\/?$/.exec(r.url);
-      if (m) vue = { quand: Date.now(), version: m[1], adresse: r.url };
+      if (gecko) {
+        const f = await versionFirefox(gecko, d);
+        if (f) vue = { quand: Date.now(), ...f };
+      } else {
+        const r = await fetch(d.adresseVersions || ADRESSE_VERSIONS, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+        const m = r.ok && /\/releases\/tag\/v?(\d+\.\d+\.\d+)\/?$/.exec(r.url);
+        if (m) vue = { quand: Date.now(), version: m[1], adresse: r.url };
+      }
     } catch (e) { /* hors ligne : on réessaiera demain */ }
     await chrome.storage.local.set({ versionVue: vue });
   }

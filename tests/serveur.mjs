@@ -371,6 +371,14 @@ export function demarrer(port = PORT) {
         return;
       }
       if (chemin.startsWith('/depot/releases/tag/')) { res.writeHead(200, { 'Content-Type': 'text/html' }).end('<h1>Version</h1>'); return; }
+      // La liste des mises à jour de Firefox (jointe à une version seulement avec le .xpi signé) ; ?absent=1 : pas encore là
+      if (chemin === '/depot/updates.json') {
+        journal.push({ type: 'liste-maj', quand: Date.now() });
+        if (url.searchParams.get('absent')) { res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not Found'); return; }
+        const v = url.searchParams.get('v') || '9.9.9';
+        json(res, 200, { addons: { 'replique@landrytchouela.com': { updates: [{ version: v, update_link: 'http://127.0.0.1:' + PORT + '/depot/replique-' + v + '-firefox.xpi' }] } } });
+        return;
+      }
       // Le lecteur de test, servi avec les règles d'écriture strictes de YouTube (Trusted Types)
       if (chemin === '/pages/video-tt.html') { servirFichier(req, res, join(ici, 'pages', 'video.html'), { 'Content-Security-Policy': "require-trusted-types-for 'script'" }); return; }
       if (FICHIERS[chemin]) { servirFichier(req, res, FICHIERS[chemin]); return; }
