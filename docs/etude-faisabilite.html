@@ -6,27 +6,27 @@
 <style>
 /* Mise en page : une salle sombre et un écran. L'image du film ouvre la page, puis une colonne de lecture et quelques bandes larges pour les grilles. */
 :root {
-  --bg: #F3F5FA;
+  --bg: #F7F2EC;
   --surface: #FFFFFF;
-  --surface-2: #E9EDF5;
-  --ink: #0D1424;
-  --ink-2: #4A5468;
-  --line: #D6DCE8;
-  --primary: #0078FF;
-  --primary-strong: #0056D6;
-  --primary-soft: #E3EFFF;
-  --gradient-primary: linear-gradient(135deg, #00C6FF 0%, #0078FF 100%);
-  --shadow-primary: 0 10px 20px rgba(0, 120, 255, .28);
+  --surface-2: #EFE8E1;
+  --ink: #1C1714;
+  --ink-2: #5C5047;
+  --line: #E6DDD5;
+  --primary: #B65F27;
+  --primary-strong: #8A4418;
+  --primary-soft: #F6E8DE;
+  --gradient-primary: linear-gradient(135deg, #AF6318 0%, #B65F27 100%);
+  --shadow-primary: 0 10px 20px rgba(182, 95, 39, .28);
   --on-primary: #FFFFFF;
   --sub: #FFD23F;
   --sub-ink: #1A1400;
-  --voice: #8C97AD;
+  --voice: #9C8F85;
   --ok: #0B7A4E;  --ok-soft: #DDF5EA;
   --warn: #8A5A00; --warn-soft: #FFF1CC;
   --no: #B4183F;  --no-soft: #FFE1E8;
-  --shadow: 0 1px 2px rgba(13, 20, 36, .05), 0 10px 28px rgba(13, 20, 36, .06);
+  --shadow: 0 1px 2px rgba(28, 23, 20, .05), 0 10px 28px rgba(28, 23, 20, .06);
   /* La scène du film : la même image dans les deux thèmes */
-  --scene-glass: rgba(14, 18, 34, .58);
+  --scene-glass: rgba(28, 20, 16, .58);
   --scene-line: rgba(255, 255, 255, .18);
   --scene-track: rgba(255, 255, 255, .10);
   --scene-ink: #FFFFFF;
@@ -48,20 +48,20 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0A0E1A; --surface: #111829; --surface-2: #182137; --ink: #ECF0F8; --ink-2: #A3AEC4; --line: #253149;
-    --primary: #3D9BFF; --primary-strong: #8CC4FF; --primary-soft: #14294A;
-    --gradient-primary: linear-gradient(135deg, #22D3FF 0%, #2F8CFF 100%); --shadow-primary: 0 10px 24px rgba(47, 140, 255, .30);
-    --on-primary: #FFFFFF; --sub: #FFD23F; --sub-ink: #1A1400; --voice: #6B7790;
+    --bg: #140F0C; --surface: #1A1410; --surface-2: #221A14; --ink: #F3ECE6; --ink-2: #B3A69B; --line: #3A2E25;
+    --primary: #D38A4E; --primary-strong: #F0BC8E; --primary-soft: #3A2618;
+    --gradient-primary: linear-gradient(135deg, #E9A35F 0%, #C0703A 100%); --shadow-primary: 0 10px 24px rgba(182, 95, 39, .30);
+    --on-primary: #FFFFFF; --sub: #FFD23F; --sub-ink: #1A1400; --voice: #7A6D63;
     --ok: #45D89E; --ok-soft: #0F2E22; --warn: #FFC94D; --warn-soft: #33270A; --no: #FF7A96; --no-soft: #3A1420;
     --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 12px 32px rgba(0, 0, 0, .30);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0A0E1A; --surface: #111829; --surface-2: #182137; --ink: #ECF0F8; --ink-2: #A3AEC4; --line: #253149;
-  --primary: #3D9BFF; --primary-strong: #8CC4FF; --primary-soft: #14294A;
-  --gradient-primary: linear-gradient(135deg, #22D3FF 0%, #2F8CFF 100%); --shadow-primary: 0 10px 24px rgba(47, 140, 255, .30);
-  --on-primary: #FFFFFF; --sub: #FFD23F; --sub-ink: #1A1400; --voice: #6B7790;
+  --bg: #140F0C; --surface: #1A1410; --surface-2: #221A14; --ink: #F3ECE6; --ink-2: #B3A69B; --line: #3A2E25;
+  --primary: #D38A4E; --primary-strong: #F0BC8E; --primary-soft: #3A2618;
+  --gradient-primary: linear-gradient(135deg, #E9A35F 0%, #C0703A 100%); --shadow-primary: 0 10px 24px rgba(182, 95, 39, .30);
+  --on-primary: #FFFFFF; --sub: #FFD23F; --sub-ink: #1A1400; --voice: #7A6D63;
   --ok: #45D89E; --ok-soft: #0F2E22; --warn: #FFC94D; --warn-soft: #33270A; --no: #FF7A96; --no-soft: #3A1420;
   --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 12px 32px rgba(0, 0, 0, .30);
   color-scheme: dark;
@@ -103,7 +103,7 @@ h3 { font: 700 var(--fs-h3)/1.3 var(--font-body); letter-spacing: -.005em; text-
 .stage-grid { display: grid; gap: 12px; }
 .frame {
   position: relative; border-radius: var(--radius); overflow: hidden; aspect-ratio: 16 / 9; max-width: 100%;
-  background: linear-gradient(#060A20, #1E1746 40%, #6E2C5C 58%, #D86A5A 68%, #04050C 70%);
+  background: linear-gradient(#0C0806, #2A1D14 40%, #6E2C5C 58%, #D86A5A 68%, #060403 70%);
   box-shadow: 0 30px 60px -24px rgba(8, 10, 30, .5);
   isolation: isolate;
 }
@@ -895,7 +895,7 @@ Alors on commence ce soir.</pre>
     const g = cv.getContext('2d'); const R = mulberry32(7); const s = w / 1200;
     const horizon = h * .7;
     const sky = g.createLinearGradient(0, 0, 0, horizon);
-    sky.addColorStop(0, '#060A20'); sky.addColorStop(.45, '#1E1746'); sky.addColorStop(.72, '#6E2C5C'); sky.addColorStop(.9, '#D86A5A'); sky.addColorStop(1, '#F4A35E');
+    sky.addColorStop(0, '#0C0806'); sky.addColorStop(.45, '#2A1D14'); sky.addColorStop(.72, '#6E2C5C'); sky.addColorStop(.9, '#D86A5A'); sky.addColorStop(1, '#F4A35E');
     g.fillStyle = sky; g.fillRect(0, 0, w, horizon);
     for (let k = 0; k < 110; k++) {
       const a = .12 + R() * .55, z = (R() < .12 ? 1.8 : 1) * Math.max(1, s * 1.6);
@@ -906,7 +906,7 @@ Alors on commence ce soir.</pre>
     glow.addColorStop(0, 'rgba(255,196,128,.9)'); glow.addColorStop(.18, 'rgba(255,150,105,.45)'); glow.addColorStop(1, 'rgba(255,120,90,0)');
     g.fillStyle = glow; g.fillRect(0, 0, w, h);
     const water = g.createLinearGradient(0, horizon, 0, h);
-    water.addColorStop(0, '#45203F'); water.addColorStop(.35, '#1A1028'); water.addColorStop(1, '#04050C');
+    water.addColorStop(0, '#45203F'); water.addColorStop(.35, '#1A1028'); water.addColorStop(1, '#060403');
     g.fillStyle = water; g.fillRect(0, horizon, w, h - horizon);
     for (let k = 0; k < 90; k++) {
       const t = Math.pow(R(), 1.5); const y = horizon + 2 * s + t * (h - horizon);
