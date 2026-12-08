@@ -429,18 +429,28 @@
     b.hidden = false;
   }
   const plusRecente = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
-  async function verifierVersion() {
-    // Les fichiers sont déjà ceux d'une version plus récente (script « Mettre à jour Réplique » dans Chrome et Edge),
-    // mais l'extension tourne encore sur l'ancienne : un clic la relance (plus besoin d'aller dans chrome://extensions)
+  // Les fichiers sont déjà ceux d'une version plus récente (script « Mettre à jour Réplique » dans Chrome et Edge),
+  // mais l'extension tourne encore sur l'ancienne : un clic la relance (plus besoin d'aller dans chrome://extensions)
+  async function fichiersPrets() {
     try {
       const disque = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();
-      if (plusRecente(disque.version, chrome.runtime.getManifest().version)) { annoncer('Réplique ' + disque.version + ' est prête', 'Relancer', () => chrome.runtime.reload()); return; }
+      if (plusRecente(disque.version, chrome.runtime.getManifest().version)) { annoncer('Réplique ' + disque.version + ' est prête', 'Relancer', () => chrome.runtime.reload()); return true; }
     } catch (e) { /* rien */ }
+    return false;
+  }
+  async function verifierVersion() {
+    if (await fichiersPrets()) return;
     const r = await chrome.runtime.sendMessage({ type: 'version?' }).catch(() => null);
     // Firefox l'a déjà téléchargée et attend qu'aucune vidéo ne joue : un clic la pose tout de suite
     if (r && r.prete) { annoncer('Réplique ' + (r.prete === '?' ? '' : r.prete + ' ') + 'est prête', 'Relancer', () => chrome.runtime.reload()); return; }
     if (!r || !r.version || !r.adresse) return;
-    annoncer('Réplique ' + r.version + ' est disponible', 'Mettre à jour', () => chrome.tabs.create({ url: r.adresse }));
+    const page = () => chrome.tabs.create({ url: r.adresse });
+    if ((chrome.runtime.getManifest().browser_specific_settings || {}).gecko) { annoncer('Réplique ' + r.version + ' est disponible', 'Mettre à jour', page); return; }
+    // Chrome et Edge (vu le 8 déc. : ce bouton ouvrait seulement GitHub, et rien ne se passait) : une extension chargée
+    // depuis un dossier ne se met jamais à jour seule. Le clic dit quoi faire ; la page de la version reste à un second
+    // clic. Panneau ouvert, il regarde les fichiers toutes les 2 s : dès que le raccourci a fini, « Relancer » paraît.
+    annoncer('Réplique ' + r.version + ' est disponible', 'Mettre à jour', () => annoncer('Double-clique « Mettre à jour Réplique » sur ton bureau', 'GitHub', page));
+    const veille = setInterval(async () => { if (await fichiersPrets()) clearInterval(veille); }, 2000);
   }
 
   init();

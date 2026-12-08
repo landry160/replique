@@ -74,6 +74,15 @@ test('Nouvelle version : page introuvable, rien ; sinon une ligne qui mène à l
   await panneau.reload();
   await expect(panneau.locator('#nouvelle-version')).toBeVisible();
   await expect(panneau.locator('#texte-version')).toHaveText('Réplique 9.9.9 est disponible');
+  await expect(panneau.locator('#nouvelle-version .aller')).toHaveText('Mettre à jour');
+  // Vu le 8 déc. : dans Chrome, « Mettre à jour » ouvrait seulement la page de GitHub, et rien ne se passait. Chrome ne
+  // met jamais à jour une extension chargée depuis un dossier : le premier clic dit quoi faire (le raccourci du bureau),
+  // sans ouvrir d'onglet ; la page de la version reste à un second clic (pour qui n'a pas le raccourci).
+  const onglets = context.pages().length;
+  await panneau.click('#nouvelle-version');
+  await expect(panneau.locator('#texte-version')).toHaveText('Double-clique « Mettre à jour Réplique » sur ton bureau');
+  await expect(panneau.locator('#nouvelle-version .aller')).toHaveText('GitHub');
+  expect(context.pages().length).toBe(onglets);
   const [onglet] = await Promise.all([context.waitForEvent('page'), panneau.click('#nouvelle-version')]);
   await expect.poll(() => onglet.url()).toBe(SERVEUR + '/depot/releases/tag/v9.9.9');
   expect((await journalApi()).filter((j) => j.type === 'versions').map((j) => j.session)).toEqual([false, false]);   // jamais la session
@@ -114,6 +123,33 @@ test('Fichiers déjà remplacés par une version plus récente : le panneau prop
   await autre.goto(`chrome-extension://${id}/panneau.html`);
   await autre.waitForTimeout(800);
   await expect(autre.locator('#nouvelle-version')).toBeHidden();
+});
+
+// Vu le 8 déc. : le raccourci du bureau remplace les fichiers pendant que le panneau est ouvert. Le panneau le voit tout
+// seul (sans le rouvrir) et passe à « Relancer ».
+test('Chrome : nouvelle version annoncée, fichiers remplacés panneau ouvert : « Relancer » paraît sans rouvrir le panneau', async ({ page, fond, context }) => {
+  await journalApi(true);
+  await page.goto('/pages/video.html?src=/medias/film.webm');
+  const id = fond.url().split('/')[2];
+  await fond.evaluate((a) => chrome.storage.local.set({ adresseVersions: a }).then(() => chrome.storage.local.remove('versionVue')), SERVEUR + '/depot/releases/latest');
+  const panneau = await context.newPage();
+  // Le manifeste « sur le disque » est d'abord le vrai ; window.__disque le remplace (le raccourci a fini)
+  await panneau.addInitScript(() => {
+    const lire = window.fetch.bind(window);
+    window.__disque = null;
+    window.fetch = (u, o) => (String(u).endsWith('/manifest.json') && window.__disque ? Promise.resolve(new Response(JSON.stringify({ name: 'Réplique', version: window.__disque }))) : lire(u, o));
+    window.__relances = 0;
+    chrome.runtime.reload = () => { window.__relances++; };
+  });
+  await panneau.goto(`chrome-extension://${id}/panneau.html`);
+  await expect(panneau.locator('#texte-version')).toHaveText('Réplique 9.9.9 est disponible');   // témoin : annoncée, pas prête
+  await panneau.click('#nouvelle-version');
+  await expect(panneau.locator('#texte-version')).toHaveText('Double-clique « Mettre à jour Réplique » sur ton bureau');
+  await panneau.evaluate(() => { window.__disque = '9.9.9'; });
+  await expect(panneau.locator('#texte-version')).toHaveText('Réplique 9.9.9 est prête', { timeout: 6000 });
+  await expect(panneau.locator('#nouvelle-version .aller')).toHaveText('Relancer');
+  await panneau.click('#nouvelle-version');
+  expect(await panneau.evaluate(() => window.__relances)).toBe(1);
 });
 
 // Firefox (3 déc.) : il a déjà téléchargé la nouvelle version, mais attend la fin de la vidéo pour la poser (voir le test
