@@ -98,6 +98,11 @@ test('Paquet Firefox : il dit où trouver les nouvelles versions ; celui de la f
   const gecko = manifesteDe(liste.firefox.chemin).browser_specific_settings.gecko;
   expect(gecko.id).toBe('replique@landrytchouela.com');   // témoin : c'est bien le manifeste de Firefox
   expect(gecko).not.toHaveProperty('update_url');
+  // Mozilla ne reprend jamais un numéro : la fiche a le sien, la même version suivie de .1 (8 déc.)
+  expect(manifesteDe(liste.firefox.chemin).version).toBe(p.version + '.1');
+  expect(liste.version).toBe(p.version + '.1');
+  expect(liste.firefox.chemin.endsWith('replique-' + p.version + '.1-firefox.xpi')).toBe(true);
+  expect(manifesteDe(p.firefox.chemin).version).toBe(p.version);   // celle de GitHub garde le numéro du dépôt
   expect(readFileSync(p.firefox.chemin).length).toBeGreaterThan(0);
   expect(lireZip(readFileSync(p.firefox.chemin))['LISEZ-MOI.txt'].toString('utf8')).toContain('Firefox regarde chaque jour s\'il existe une nouvelle version');
 });

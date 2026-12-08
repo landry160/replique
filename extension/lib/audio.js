@@ -355,16 +355,21 @@
     const repliques = [];
     let ecartees = 0, chantees = 0;
     const marquees = reps.filter((c) => c.chant);
-    // Mesuré là où Whisper a entendu des paroles (les répliques), pas sur tout l'extrait : une mélodie d'instrument
-    // entre les phrases d'un dialogue tient ses notes, elle aussi, et ne doit pas faire chanter le dialogue
-    let voise = 0, tenu = 0;
-    for (const c of reps) { const m = STP.notesTenues(pcm, idx(c.debut), idx(c.fin)); if (m) { voise += m.voise; tenu += m.part * m.voise; } }
-    const n = voise ? { part: tenu / voise, voise } : null;
-    const passage = !!n && n.voise >= STP.CHANT.voise && n.part >= (marquees.length ? STP.CHANT.avecNotes : STP.CHANT.part);
     // Chaque réplique : chantée (Whisper l'a dit), une voix, ou un son qui n'est pas une voix. Sur un son qui n'est pas
     // une voix, une réplique est gardée, chantée, si elle prolonge un passage que Whisper a dit chanté : de proche en
     // proche, à moins de 1,5 s (les lignes d'une chanson s'enchaînent ; Whisper ne met parfois ses notes qu'à la première)
     const etats = reps.map((c) => (c.chant ? 'chant' : STP.pasUneVoix(pcm, idx(c.debut), idx(c.fin)) ? 'musique' : 'voix'));
+    // Mesuré là où Whisper a entendu des paroles (les répliques), pas sur tout l'extrait : une mélodie d'instrument
+    // entre les phrases d'un dialogue tient ses notes, elle aussi, et ne doit pas faire chanter le dialogue. Sans les
+    // notes de Whisper, pas non plus sur les phrases « entendues » sur un son qui n'est pas une voix : elles seront
+    // écartées, et leur mélodie faisait chanter la vraie réplique voisine (8 déc., test « Musique sans parole »)
+    let voise = 0, tenu = 0;
+    reps.forEach((c, i) => {
+      if (!marquees.length && etats[i] === 'musique') return;
+      const m = STP.notesTenues(pcm, idx(c.debut), idx(c.fin)); if (m) { voise += m.voise; tenu += m.part * m.voise; }
+    });
+    const n = voise ? { part: tenu / voise, voise } : null;
+    const passage = !!n && n.voise >= STP.CHANT.voise && n.part >= (marquees.length ? STP.CHANT.avecNotes : STP.CHANT.part);
     if (marquees.length) {
       for (let change = true; change;) {
         change = false;

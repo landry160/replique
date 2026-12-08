@@ -19,6 +19,7 @@ export const ADRESSE_MAJ_FIREFOX = 'https://github.com/landry160/replique/releas
 // Le manifeste de Firefox, tiré de celui de Chrome : Firefox fait tourner la partie de fond comme une page (pas de
 // « service worker » d'extension), n'a ni document hors écran ni adresses changeantes pour les fichiers de l'extension,
 // et demande un identifiant d'extension (pour la signature de Mozilla). Firefox 140 et plus : la version longue durée (ESR) et la première qui comprend la déclaration de collecte.
+export const versionFiche = (v) => v + '.1';
 export function manifesteFirefox(m, { liste = false, majUrl = ADRESSE_MAJ_FIREFOX } = {}) {
   const f = JSON.parse(JSON.stringify(m));
   f.background = { scripts: [m.background.service_worker] };
@@ -33,6 +34,9 @@ export function manifesteFirefox(m, { liste = false, majUrl = ADRESSE_MAJ_FIREFO
   // retirer Android d'une version dont le manifeste le déclare : c'est donc ici.
   const gecko = { id: ID_FIREFOX, strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } };
   if (!liste) gecko.update_url = majUrl;
+  // Mozilla ne reprend jamais un numéro déjà donné (8 déc. : la 0.8.14 de la fiche refusée, prise par celle de GitHub).
+  // La fiche publique a donc le sien : la même version suivie de .1 (0.8.15 → 0.8.15.1), plus petite que la suivante.
+  else f.version = versionFiche(m.version);
   f.browser_specific_settings = { gecko };
   return f;
 }
@@ -184,11 +188,11 @@ export function fabriquerPaquet(dossier = join(RACINE, 'dist'), { liste = false,
   const version = manifeste.version;
   const source = fichiers(EXTENSION).map((p) => ({ nom: relative(EXTENSION, p).split(sep).join('/'), donnees: readFileSync(p) }));
   const chrome = paquet(dossier, `replique-${version}-chrome-edge.zip`, [...source, { nom: 'LISEZ-MOI.txt', donnees: texte(LISEZ_MOI_CHROME(version)) }]);
-  const firefox = paquet(dossier, `replique-${version}-firefox.xpi`, [
+  const firefox = paquet(dossier, `replique-${liste ? versionFiche(version) : version}-firefox.xpi`, [
     ...source.map((e) => (e.nom === 'manifest.json' ? { nom: e.nom, donnees: Buffer.from(JSON.stringify(manifesteFirefox(manifeste, { liste, majUrl }), null, 2) + '\n', 'utf8') } : e)),
     { nom: 'LISEZ-MOI.txt', donnees: texte(LISEZ_MOI_FIREFOX(version)) },
   ]);
-  return { version, chrome, firefox, chemin: chrome.chemin, fichiers: chrome.fichiers };
+  return { version: liste ? versionFiche(version) : version, chrome, firefox, chemin: chrome.chemin, fichiers: chrome.fichiers };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

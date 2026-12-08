@@ -611,6 +611,9 @@ test('Chant : dans le tri voix/musique, les paroles chantées sont marquées ; u
       parlee: tri(__parlee(10), lignes(50)),
       dialogueSurMelodie: tri(dialogueSurMelodie, lignes(50)),
       entrePhrases: tri(entrePhrases, [c(50.2, 53.2, 'Première phrase.'), c(56.6, 59.8, 'Deuxième phrase.')]),
+      // Une phrase dite, puis la mélodie seule où Whisper « entend » des phrases (vu au test « Musique sans parole » :
+      // la réplique de 64 s s'affichait « ♪ … ♪ » quand l'extrait mordait sur la musique qui suit)
+      phrasePuisMelodie: tri(parole.map((x, i) => (i < 3.6 * F ? x : melodie[i])), [c(50.2, 53.2, 'Phrase dite.'), c(54.2, 56.8, 'Inventée.'), c(57.2, 59.8, 'Inventée encore.')]),
       extraitEntier: STP.notesTenues(entrePhrases, 0, entrePhrases.length).part,
       melodieSeule: STP.notesTenues(melodie, 0, melodie.length).part,
       accordSansNotes: tri(accord, lignes(50)),
@@ -626,9 +629,12 @@ test('Chant : dans le tri voix/musique, les paroles chantées sont marquées ; u
   expect(r.dialogueSurMelodie.textes).toHaveLength(3);
   expect(r.extraitEntier).toBeGreaterThanOrEqual(0.3);                 // témoin : mesurée sur tout l'extrait, la mélodie entre les phrases ferait « chanter »…
   expect(r.entrePhrases.chant).toEqual([false, false]);               // …mesurée là où l'on parle, non
+  expect(r.phrasePuisMelodie.ecartees).toBe(2);                        // les phrases inventées sur la mélodie : écartées…
+  expect(r.phrasePuisMelodie.textes).toEqual(['Phrase dite.']);
+  expect(r.phrasePuisMelodie.chant).toEqual([false]);                  // …et leur mélodie ne fait pas « chanter » la phrase dite
   expect(r.accordSansNotes.textes).toEqual([]);                        // phrases « entendues » sur une musique : écartées (30 nov.)
   expect(r.accordSansNotes.ecartees).toBe(3);
-  expect(r.melodieSansNotes.notes).toBeGreaterThan(0.5);               // une mélodie d'instrument tient ses notes…
+  expect(r.melodieSansNotes.ecartees).toBe(3);                         // une mélodie d'instrument tient ses notes (melodieSeule)…
   expect(r.melodieSansNotes.textes).toEqual([]);                       // …mais sans les notes de Whisper, rien n'y devient « chanté »
   expect(r.accordAvecNotes.textes).toEqual(['Paroles marquées', 'Paroles voisines.', 'Paroles voisines encore.']);   // Whisper a dit « chanté » : gardées
   expect(r.accordAvecNotes.chant).toEqual([true, true, true]);
