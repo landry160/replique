@@ -14,6 +14,8 @@ test('Paquet à télécharger : un ZIP qui se dézippe, s’installe dans Chrome
   const { chemin, version, fichiers } = fabriquerPaquet(mkdtempSync(join(tmpdir(), 'replique-paquet-')));   // hors de dist/ (le .xpi signé y vit)
   const attendue = JSON.parse(readFileSync(join(RACINE, 'package.json'), 'utf8')).version;
   expect(version).toBe(attendue);
+  // Le bas du panneau dit la même version (8 déc. : la 0.8.15 est partie avec « Réplique 0.8.14 », vu par la CI après coup)
+  expect(readFileSync(join(RACINE, 'extension', 'panneau.html'), 'utf8')).toContain('Réplique ' + attendue + ' ·');
   expect(chemin).toMatch(new RegExp(`replique-${attendue.replace(/\./g, '\\.')}-chrome-edge\\.zip$`));
   expect(fichiers).toContain('manifest.json');   // à la racine : c'est ce dossier qu'on choisit dans Chrome
   expect(fichiers).toContain('LISEZ-MOI.txt');
