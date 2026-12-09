@@ -139,7 +139,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 
 **Dans le vrai Firefox Developer Edition 162** (`npm run test:firefox`, 23 tests) : le paquet `.xpi` s'installe ; un fichier `.srt` s'affiche au bon moment, style Signature et police Inter ; un fichier en retard se recale tout seul, avant la première réplique (pré-écoute) et pendant la lecture (vidéo simple) ; avec une clé Groq, la pré-écoute prépare les sous-titres avant la voix ; vidéo qu'on ne peut pas lire d'avance : Whisper écoute le son joué, et la vidéo reste audible ; vidéo écoutée par Réplique qui entre dans la petite fenêtre : écoutes coupées juste avant, rien pendant, reprises à la sortie (sans cette protection, le test échoue sur « rien pendant ») ; un plantage de Firefox lui-même (bogue de Firefox 162 bêta, aussi sans Réplique) est reconnu et le test recommence avec un Firefox neuf, 3 essais au plus ; sans clé ni fichier, rien ne s'allume pour rien et le panneau propose la clé ; lecteur intégré d'un autre site : bon site retenu, raccourci transmis jusqu'au cadre ; avec une clé OpenSubtitles, le fichier d'un film est trouvé tout seul et recalé ; **Firefox se met à jour tout seul** (installé pour de bon, version suivante servie comme par GitHub, cherchée comme le fait sa minuterie quotidienne) mais attend la pause d'une vidéo qui a ses sous-titres, puis le film reprend avec son fichier (sans l'attente, ou sans la pose à la pause, le test échoue) ; sans clé ni langues de Firefox, un film déjà vu repart tout seul avec son fichier gardé, un film jamais vu ne démarre rien.
 
-**L'extension elle-même** (`npm test`, 177 tests, Chromium de Playwright avec une fausse API de Groq) :
+**L'extension elle-même** (`npm test`, 178 tests, Chromium de Playwright avec une fausse API de Groq) :
 - s'allume toute seule sur une vidéo qui joue avec le son ; pas sur un aperçu muet (sauf s'il retrouve le son) ; jamais sur un site éteint par la personne, ni quand le réglage général est coupé ; langue du film reconnue d'après le titre ;
 - fichier `.srt` au bon moment (à la milliseconde), décalage, texte posé en bas de la vidéo et qui monte au-dessus des commandes ; **commandes dessinées par le lecteur** (barre de lecture, boutons) mesurées : le texte se pose juste au-dessus, même quand elles font plus de 15 % de la hauteur, et redescend quand elles s'effacent ;
 - style Signature par défaut : une seule plaque pour les deux lignes, liseré cuivré, police Inter bien chargée par la page ; « Sur fond » aux lignes collées ; « Contour » ;
@@ -188,7 +188,7 @@ L'extension ne s'y allume donc pas toute seule sans clé ni fichier (elle n'aura
 ```bash
 npm install          # Playwright 1.56.1 et hls.js (tests seulement : l'extension n'a aucune dépendance)
 npm run medias       # fabrique les vidéos de test (voix de synthèse Windows + ffmpeg) dans tests/medias
-npm test             # 177 tests de l'extension (Chromium)
+npm test             # 178 tests de l'extension (Chromium)
 npm run test:firefox # 23 tests dans le vrai Firefox Developer Edition (piloté par WebDriver BiDi)
 npm run preuves      # 7 preuves dans le vrai Google Chrome
 npm run paquet       # les deux paquets à télécharger : -chrome-edge.zip et -firefox.xpi (avec LISEZ-MOI.txt)

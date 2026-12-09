@@ -143,6 +143,7 @@
       if (jeton !== C.jeton) { pre.arreter(); return; }
       if (ok) {
         C.pre = pre; C.mode = 'precis';
+        C.lotsGardes = null;   // repris par celle-ci
         lancerBoucle();
         demarrerSecours();
         // Le son déjà chargé part tout de suite chez Groq : une alerte (limite, clé refusée) a pu arriver pendant la mise

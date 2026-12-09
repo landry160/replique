@@ -287,7 +287,8 @@ test('Lots : éteindre puis rallumer ne perd pas les extraits qui attendaient le
   await envoyer(fond, onglet, { type: 'arreter' });
   const faites = (await journalApi()).filter((j) => j.type === 'transcription').length;
   await page.evaluate(() => document.querySelector('video').pause());
-  await envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: true } });
+  // Deux démarrages croisés (rallumée, puis relancée aussitôt) : les extraits gardés vont à la pré-écoute qui reste
+  await Promise.all([envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: true } }), envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: true }, relancer: true })]);
   // Ils sont toujours là au rallumage, sans repasser par Whisper (le lecteur ne redonne pas ce son)
   await expect.poll(async () => { const d = await debogage(fond, onglet); return d.pre ? d.pre.aTraduire : 0; }, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
   // Et ils finissent traduits et affichables
@@ -332,6 +333,19 @@ test('Lots : une traduction qui répond en 2 s, dès le début du film : jamais 
   await reglerGroq({ lenteurTraduction: 0 });
   const paroles = d.repliques.filter((c) => !c.musique);
   expect(paroles.length).toBeGreaterThan(3);
+  expect(paroles.filter((c) => !/^\[fr\]/.test(c.texte)).map((c) => c.debut)).toEqual([]);
+});
+
+test('Lots : vidéo en pause au début, la traduction rate puis revient : rien ne presse, tout finit traduit', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerGroq({ panneTraduction: true });
+  const onglet = await ouvrirLong(page, fond, false);
+  await page.evaluate(() => document.querySelector('video').pause());
+  await expect.poll(async () => (await journalApi()).filter((j) => j.type === 'traduction-panne').length, { timeout: 40_000, intervals: [100] }).toBeGreaterThan(0);
+  await page.waitForTimeout(1500);   // trois tours de la pré-écoute : rien ne doit passer en version originale
+  await reglerGroq({ panneTraduction: false });
+  await expect.poll(async () => (await debogage(fond, onglet)).repliques.filter((c) => !c.musique).length, { timeout: 40_000 }).toBeGreaterThan(0);
+  const paroles = (await debogage(fond, onglet)).repliques.filter((c) => !c.musique);
   expect(paroles.filter((c) => !/^\[fr\]/.test(c.texte)).map((c) => c.debut)).toEqual([]);
 });
 

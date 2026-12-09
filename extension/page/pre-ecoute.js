@@ -333,12 +333,14 @@
     }
     traduireLots() {
       if (this.arrete) return;
-      const enPause = Date.now() < this.lotsPause;
-      this.enOriginale(this.enTraduction.filter((x) => !x.fait && Date.now() - x.parti > LOTS.lente && x.generation === this.generation && this.proche(x, LOTS.originale)));
-      this.enOriginale(this.aTraduire.filter((x) => x.generation === this.generation && (x.rates || enPause) && this.proche(x, LOTS.originale)));
+      const enPause = Date.now() < this.lotsPause, joue = !this.video.paused;
+      // Vidéo en pause : rien ne presse, la traduction a le temps de revenir ; après 3 échecs, on attend la lecture
+      // (un onglet ouvert toute la nuit redemanderait sans fin)
+      if (joue) this.enOriginale(this.enTraduction.filter((x) => !x.fait && Date.now() - x.parti > LOTS.lente && x.generation === this.generation && this.proche(x, LOTS.originale)));
+      if (joue) this.enOriginale(this.aTraduire.filter((x) => x.generation === this.generation && (x.rates || enPause) && this.proche(x, LOTS.originale)));
       let file = this.aTraduire.filter((x) => !x.fait && x.generation === this.generation).sort((a, b) => a.m.a - b.m.a);
       this.aTraduire = file;
-      if (enPause) return;
+      if (enPause || (!joue && this.lotsRates >= 3)) return;
       while (file.length) {
         const premier = file[0], lignes = file.reduce((n, x) => n + x.reps.length, 0);
         const proche = this.proche(premier, LOTS.marge);
@@ -382,12 +384,12 @@
     // Éteindre puis rallumer (ou passer par un fichier) : le lecteur ne redonne pas ce son. Les extraits déjà transcrits
     // attendent donc la reprise de la même vidéo, dans les mêmes langues ; rien ne part tant que Réplique est éteinte.
     garderLots() {
+      if (C.pre !== this) return;   // pas encore en service : ce qu'elle a repris est toujours gardé (voir demarrer)
       const lots = this.aTraduire.concat(this.enTraduction).filter((x) => !x.fait && x.generation === this.generation);
       if (lots.length) C.lotsGardes = { video: this.video, src: this.src, langues: this.langues, lots };
     }
     reprendreLots() {
       const g = C.lotsGardes;
-      C.lotsGardes = null;
       if (!g || g.video !== this.video || g.src !== this.src || g.langues !== this.langues) return;
       this.aTraduire = g.lots.map((x) => ({ ...x, generation: this.generation, depuis: Date.now() }));
       for (const x of this.aTraduire) this.pris.ajouter(x.m.a, x.m.b);
