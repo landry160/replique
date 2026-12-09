@@ -132,6 +132,28 @@ test('Firefox : avec une clé Groq, l’IA écoute par la pré-écoute (le seul 
   });
 });
 
+// Mesure du 9 déc. (film de 2 h) : la mémoire de Firefox montait de 5 Mo par minute. Chaque extrait de son partait au
+// service de fond en texte, et Firefox gardait ces messages dans deux processus jusqu'à son prochain grand ménage.
+// Le relevé est celui de Firefox lui-même (about:memory).
+test('Firefox : le son envoyé à transcrire ne reste pas dans la mémoire de la messagerie', async () => {
+  await fetch(BASE + '/__journal?vider=1');
+  await avecFirefox(async (ff) => {
+    await reglerStockage(ff, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+    await ff.onglet(BASE + '/pages/webm.html');
+    await ff.attendre(() => envoyer(ff, '/pages/webm.html', { type: 'etat?' }), { message: 'script de l’extension' });
+    await envoyer(ff, '/pages/webm.html', { type: 'appliquer', reglages: { actif: true, moteur: 'precis', langueFilm: 'en', langueSous: 'en' } });
+    const secondes = await ff.attendre(async () => { const j = await (await fetch(BASE + '/__journal')).json(), n = j.filter((x) => x.type === 'transcription').reduce((t, x) => t + (x.duree || 0), 0); return n > 50 ? n : null; }, { delai: 60_000, message: 'plus de 50 s de son transcrites' });
+    const chrome = (await ff.envoyer('browsingContext.getTree', { 'moz:scope': 'chrome' })).contexts[0].context;
+    const garde = await ff.executer(chrome, () => new Promise((ok) => {
+      let n = 0;
+      Components.classes['@mozilla.org/memory-reporter-manager;1'].getService(Components.interfaces.nsIMemoryReporterManager)
+        .getReports((proc, chemin, sorte, unite, octets) => { if (chemin.includes('structured-clone-holder/Messenger')) n += octets; }, null, () => ok(n), null, false);
+    }));
+    console.log('Son transcrit :', Math.round(secondes), 's ; gardé par la messagerie :', (garde / 1048576).toFixed(2), 'Mo');
+    expect(garde).toBeLessThan(secondes * 32_000 * 0.3);   // 32 000 octets par seconde de son : en texte, il en restait 3 à 4 fois plus
+  });
+});
+
 // Demande du 30 nov. : un relais aussi bon que le mode précis. Dans Firefox, un lecteur qu'on ne peut pas lire d'avance
 // n'avait AUCUN relais (pas de reconnaissance du navigateur) : maintenant, Whisper écoute le son joué.
 test('Firefox : vidéo qu’on ne peut pas lire d’avance, avec une clé Groq : Whisper écoute en direct, le son de la vidéo reste audible', async () => {

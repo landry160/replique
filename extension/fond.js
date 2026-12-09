@@ -203,10 +203,11 @@ async function transcrire({ wav, langue, relais }) {
     if (envois.length >= PART_DU_RELAIS) return { ok: false, code: 'occupe', erreur: 'La pré-écoute passe d’abord.' };
   }
   await creneau();
-  const octets = base64VersOctets(wav);
+  // Chrome : du texte (base64) ; Firefox : déjà un fichier (voir sonPourFond, page/etat.js)
+  const son = typeof wav === 'string' ? new Blob([base64VersOctets(wav)], { type: 'audio/wav' }) : wav;
   const rep = await appelGroq('parole', async (m, cle, api) => {
     const fd = new FormData();
-    fd.append('file', new Blob([octets], { type: 'audio/wav' }), 'extrait.wav');
+    fd.append('file', son, 'extrait.wav');
     fd.append('model', m);
     fd.append('response_format', 'verbose_json');
     fd.append('timestamp_granularities[]', 'word');

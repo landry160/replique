@@ -3,7 +3,7 @@
   'use strict';
   const STP = globalThis.STP, P = STP && STP.page;
   if (!P) return;   // déjà actif dans ce cadre (voir page/etat.js)
-  const { F, C, versFond, voterLangue, autreLangueEntendue, langueDuFilm, etat, traduireRepliques, EcouteDirecte } = P;
+  const { F, C, versFond, sonPourFond, voterLangue, autreLangueEntendue, langueDuFilm, etat, traduireRepliques, EcouteDirecte } = P;
 
   // ---------- Pré-écoute : le son déjà chargé par le lecteur, transcrit avant qu'on l'entende ----------
   // Les octets du son envoyés par le script de la page. Firefox : ce sont des objets de la page, cloisonnés ; les lecteurs
@@ -255,7 +255,7 @@
       const langue = choisie ? P.reglages.langueFilm : controle || C.autreLangue ? null : C.langueEntendue;
       if (!choisie && langue) C.langueImposee = langue;
       const generation = this.generation;
-      versFond({ type: 'transcrire', wav: STP.enBase64(STP.wav16(m.pcm)), langue }).then(async (rep) => {
+      versFond({ type: 'transcrire', wav: sonPourFond(m.pcm), langue }).then(async (rep) => {
         this.enVol--;
         if (this.arrete) return;
         if (generation !== this.generation) { this.lancerMorceaux(); return; }   // parti avant un « tout refaire »

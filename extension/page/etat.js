@@ -78,6 +78,12 @@
     try { return chrome.runtime.sendMessage(msg).catch(() => null); } catch (e) { return Promise.resolve(null); }
   }
 
+  // Un extrait de son pour le service de fond. Firefox garde chaque message dans deux processus jusqu'à son prochain
+  // grand ménage, sans en compter le poids : en texte, un film de 2 h y laissait des centaines de Mo (mesuré le 9 déc.,
+  // outils/memoire-firefox.mjs). Un Blob, lui, ne voyage pas dans le message, et son poids est compté : la mémoire
+  // plafonne. La messagerie de Chrome n'accepte que du texte, et n'a pas ce défaut.
+  const sonPourFond = (pcm) => { const u8 = STP.wav16(pcm); return firefox ? new Blob([u8], { type: 'audio/wav' }) : STP.enBase64(u8); };
+
   async function chargerReglages() {
     await verificationEcoute;
     try {
@@ -201,6 +207,6 @@
   addEventListener('pagehide', () => { if (C.aRapporte) versFond({ type: 'etat', etat: { video: null } }); });
   addEventListener('pageshow', (e) => { if (e.persisted && C.video) rapporter(true); });   // page revenue du cache
 
-  Object.assign(P, { F, enCadre, firefox, verifierEcoute, C, garder, vivante, versFond, chargerReglages,
+  Object.assign(P, { F, enCadre, firefox, verifierEcoute, C, garder, vivante, versFond, sonPourFond, chargerReglages,
     demarrageAuto, voterLangue, oublierLangueEntendue, autreLangueEntendue, langueDuFilm, etat, etatPublic, rapporter });
 })();

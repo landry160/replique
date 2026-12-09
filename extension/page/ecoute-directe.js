@@ -3,7 +3,7 @@
   'use strict';
   const STP = globalThis.STP, P = STP && STP.page;
   if (!P) return;   // déjà actif dans ce cadre (voir page/etat.js)
-  const { F, C, versFond, voterLangue, autreLangueEntendue, langueDuFilm, fluxDe, etat, traduireRepliques } = P;
+  const { F, C, versFond, sonPourFond, voterLangue, autreLangueEntendue, langueDuFilm, fluxDe, etat, traduireRepliques } = P;
 
   // ---------- Écoute directe précise : le son joué, transcrit par Whisper (demande du 30 nov.) ----------
   // Quand rien ne peut être préparé d'avance (lecteur illisible ; début, saut ou allumage en cours de route, le temps que
@@ -161,7 +161,7 @@
       const choisie = P.reglages.langueFilm === 'fr' || P.reglages.langueFilm === 'en';
       const controle = !choisie && !!C.langueEntendue && ++this.controles % 3 === 0;
       const langue = choisie ? P.reglages.langueFilm : controle || C.autreLangue ? null : C.langueEntendue;
-      versFond({ type: 'transcrire', wav: STP.enBase64(STP.wav16(pcm)), langue, relais: this.discret }).then(async (rep) => {
+      versFond({ type: 'transcrire', wav: sonPourFond(pcm), langue, relais: this.discret }).then(async (rep) => {
         this.enVol--;
         if (!this.actif) return;
         const vaut = generation === this.generation;
