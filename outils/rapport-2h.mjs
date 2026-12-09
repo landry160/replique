@@ -23,10 +23,13 @@ function chiffres(nom, temoin) {
   const derniere = a[a.length - 1], r = derniere.replique || {};
   const appels = {}; for (const e of a) for (const [k, v] of Object.entries((e.appels && e.appels.parType) || {})) appels[k] = (appels[k] || 0) + v;
   const parMin = (type) => a.map((e) => (e.appels && e.appels.parType && e.appels.parType[type]) || 0);
-  const cpuA = a.map((e) => e.cpuPct).filter((x) => x != null), cpuT = t.map((e) => e.cpuPct).filter((x) => x != null);
-  const memA = a.map((e) => e.memoirePrivee).filter((x) => x != null), memT = t.map((e) => e.memoirePrivee).filter((x) => x != null);
+  // Processeur et mémoire : seulement les minutes où la vidéo avec Réplique jouait (une pause fausserait la comparaison)
+  const joue = a.filter((e) => !e.pause && !e.fini), finJeu = joue.length ? joue[joue.length - 1].minute : a[a.length - 1].minute;
+  const aj = a.filter((e) => e.minute <= finJeu), tj = t.filter((e) => e.minute <= finJeu);
+  const cpuA = aj.map((e) => e.cpuPct).filter((x) => x != null), cpuT = tj.map((e) => e.cpuPct).filter((x) => x != null);
+  const memA = aj.map((e) => e.memoirePrivee).filter((x) => x != null), memT = tj.map((e) => e.memoirePrivee).filter((x) => x != null);
   return {
-    nom, minutes: a.length, filmVu: derniere.t, fini: !!derniere.fini,
+    nom, minutes: a.length, minutesJouees: finJeu, filmVu: derniere.t, fini: !!derniere.fini,
     cpu: moy(cpuA), cpuTemoin: moy(cpuT), cpu95: q(cpuA, 0.95),
     memDebut: memA[1] ?? memA[0], memFin: memA[memA.length - 1], memMax: Math.max(...memA), memTemoinFin: memT[memT.length - 1], memTemoinMax: memT.length ? Math.max(...memT) : null,
     tasDebut: a[1] && a[1].tas, tasFin: derniere.tas, noeudsFin: derniere.noeuds,
@@ -75,7 +78,7 @@ function tuiles(c, nom) {
   const t = (val, lib, detail) => `<div class="tuile"><b>${val}</b><span>${lib}</span><small>${detail}</small></div>`;
   return `<div class="bloc"><h3>${nom}</h3><div class="tuiles">
     ${t(f(cpuAjoute, 0) + ' %', 'processeur ajouté', `d’un cœur (${f(c.cpu, 0)} % contre ${f(c.cpuTemoin, 0)} % sans Réplique)`)}
-    ${t(f(memAjoutee, 0) + ' Mo', 'mémoire ajoutée', `à la fin (${f(c.memDebut, 0)} → ${f(c.memFin, 0)} Mo)`)}
+    ${t(f(memAjoutee, 0) + ' Mo', 'mémoire ajoutée', `${c.minutesJouees < c.minutes ? 'à la minute ' + c.minutesJouees : 'à la fin'} (${f(c.memDebut, 0)} → ${f(c.memFin, 0)} Mo)`)}
     ${t(f(c.enRetard) + ' / ' + f(c.passees), 'répliques en retard', `prêtes ${f(c.avance, 0)} s d’avance en moyenne`)}
     ${t(f(c.transcriptions + c.traductions), 'appels à Groq', `${f(c.transcriptions)} transcriptions, ${f(c.traductions)} traductions`)}
   </div></div>`;
@@ -85,7 +88,7 @@ function tuiles(c, nom) {
 function ligne(lib, a, b) { return `<tr><th>${lib}</th><td>${a}</td><td>${b}</td></tr>`; }
 const tab = (fn) => [FF, CH].map((c) => (c ? fn(c) : '–'));
 const tableau = `<table><thead><tr><th></th><th>Firefox</th><th>Chromium</th></tr></thead><tbody>
-${ligne('Film regardé', ...tab((c) => `${f(c.filmVu / 60, 0)} min${c.fini ? ' (jusqu’au bout)' : ''}`))}
+${ligne('Film regardé', ...tab((c) => `${f(c.filmVu / 60, 0)} min${c.fini ? ' (jusqu’au bout)' : c.minutesJouees < c.minutes ? ' (puis en pause ; processeur et mémoire comptés jusque-là)' : ''}`))}
 ${ligne('Processeur, moyenne (pointe 95 %)', ...tab((c) => `${f(c.cpu, 0)} % (${f(c.cpu95, 0)} %) d’un cœur`))}
 ${ligne('Processeur sans Réplique', ...tab((c) => `${f(c.cpuTemoin, 0)} % d’un cœur`))}
 ${ligne('Mémoire : début → fin (max)', ...tab((c) => `${f(c.memDebut, 0)} → ${f(c.memFin, 0)} Mo (${f(c.memMax, 0)})`))}
