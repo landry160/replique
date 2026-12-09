@@ -1430,6 +1430,11 @@
   // Deux en-têtes qui décrivent le même son (même codec, même réglage) : le décodeur prêt sert encore
   const memeEntete = (a, b) => a.codec === b.codec && a.frequence === b.frequence && a.canaux === b.canaux && a.piste === b.piste && a.echelle === b.echelle
     && String(a.description ? Array.from(a.description) : '') === String(b.description ? Array.from(b.description) : '');
+  // Traductions de la pré-écoute, par lots : elle a souvent une minute d'avance, inutile d'envoyer chaque extrait seul.
+  // Mesure du 9 déc. (film de 2 h) : une demande par extrait, soit ~950 traductions par film, pour 1 000 permises par
+  // jour chez Groq. Un lot part quand son premier extrait arrive à moins de 15 s de l'image, qu'il compte 40 lignes,
+  // ou qu'il attend depuis 45 s (vidéo en pause). Un lecteur qui garde peu d'avance retombe sur un extrait par demande.
+  const LOTS = { marge: 15, lignes: 40, attente: 45_000 };
   class PreEcoute {
     // options.surSon : le son seulement, sans transcription (recalage d'un fichier) ; options.surEchec : son illisible
     constructor(video, options = {}) {
@@ -1438,6 +1443,7 @@
       this.fiches = new Map(); this.urls = new Map();
       this.ligne = new STP.LigneSon(); this.pris = new STP.Intervalles(); this.couverts = new STP.Intervalles();
       this.enVol = 0; this.bonjour = false; this.pcmRecu = false; this.arrete = false; this.pauseJusqua = 0; this.echecs = 0;
+      this.aTraduire = [];   // extraits transcrits qui attendent leur lot de traduction
       this.langues = reglages.langueFilm + '>' + reglages.langueSous;
       this.debut = Date.now();
       this.journal = { morceaux: 0, silences: 0, erreurs: 0 };
@@ -1565,6 +1571,7 @@
         return;
       }
       this.lancerMorceaux();
+      if (this.aTraduire.length) this.traduireLots();
       const kp = Math.floor(this.video.currentTime * F);
       this.ligne.oublierAvant(kp - 60 * F);
       if (!this.pcmRecu && !this.video.paused && Date.now() - this.debut > 8000 && !this.signale) {
@@ -1687,15 +1694,50 @@
         const marques = autreLangueEntendue(rep, !langue, reps);
         if (marques) { reps = marques; this.journal.autreLangue = (this.journal.autreLangue || 0) + 1; }
         const de = entendue === 'fr' || entendue === 'en' ? entendue : langueDuFilm(), vers = reglages.langueSous;
-        if (!marques && reps.length && de && vers && de !== vers) reps = await traduireRepliques(reps, de, vers);
-        if (this.arrete || generation !== this.generation) return;
-        const t = +this.video.currentTime.toFixed(2);
-        reps = reps.concat(tri.musiques);
-        for (const c of reps) c.pretA = t;
-        C.ia.ajouter(reps);
-        this.couverts.ajouter(m.a, m.b);
+        if (!marques && reps.length && de && vers && de !== vers) {
+          this.aTraduire.push({ m, reps, musiques: tri.musiques, de, vers, generation, depuis: Date.now() });
+          this.traduireLots();
+        } else this.ranger(m, reps.concat(tri.musiques));
         this.lancerMorceaux();
       });
+    }
+    // Un extrait prêt : ses répliques affichables, et son son compté comme couvert
+    ranger(m, reps) {
+      const t = +this.video.currentTime.toFixed(2);
+      for (const c of reps) c.pretA = t;
+      C.ia.ajouter(reps);
+      this.couverts.ajouter(m.a, m.b);
+    }
+    traduireLots() {
+      if (this.arrete) return;
+      let file = this.aTraduire.filter((x) => x.generation === this.generation).sort((a, b) => a.m.a - b.m.a);
+      while (file.length) {
+        const premier = file[0], lignes = file.reduce((n, x) => n + x.reps.length, 0);
+        const proche = premier.m.a / F - this.video.currentTime < LOTS.marge;
+        const vieux = Date.now() - Math.min(...file.map((x) => x.depuis)) > LOTS.attente;
+        if (!proche && !vieux && lignes < LOTS.lignes) break;
+        // Dans l'ordre du film, jusqu'à 40 lignes de la même paire de langues
+        const lot = [];
+        let n = 0;
+        for (const x of file) {
+          if (x.de !== premier.de || x.vers !== premier.vers) continue;
+          if (lot.length && n + x.reps.length > LOTS.lignes) break;
+          lot.push(x); n += x.reps.length;
+        }
+        file = file.filter((x) => !lot.includes(x));
+        this.envoyerLot(lot);
+      }
+      this.aTraduire = file;
+    }
+    async envoyerLot(lot) {
+      this.journal.lots = (this.journal.lots || 0) + 1;   // pour le diagnostic : demandes de traduction
+      const traduites = await traduireRepliques(lot.flatMap((x) => x.reps), lot[0].de, lot[0].vers);
+      let k = 0;
+      for (const x of lot) {
+        const reps = traduites.slice(k, k += x.reps.length);
+        if (!this.arrete && x.generation === this.generation) this.ranger(x.m, reps.concat(x.musiques));
+      }
+      if (!this.arrete) this.lancerMorceaux();
     }
     echecMorceau(m, rep) {
       this.pris.retirer(m.a, m.b);
@@ -1725,7 +1767,7 @@
       this.langues = reglages.langueFilm + '>' + reglages.langueSous;
       this.generation = (this.generation || 0) + 1;   // les extraits encore chez Groq ne comptent plus
       C.ia.vider();
-      this.pris = new STP.Intervalles(); this.couverts = new STP.Intervalles();
+      this.pris = new STP.Intervalles(); this.couverts = new STP.Intervalles(); this.aTraduire = [];
       this.lancerMorceaux();
     }
     echec(raison) {
@@ -1738,14 +1780,14 @@
       passerEnDirect('Pré-écoute impossible avec ce lecteur (' + raison + ') : l’IA écoute en direct.');
     }
     arreter() {
-      this.arrete = true;
+      this.arrete = true; this.aTraduire = [];
       clearInterval(this.minuterie); clearTimeout(this.prevu);
       try { this.port.postMessage({ kind: 'stop' }); this.port.close(); } catch (e) { /* rien */ }
       for (const f of this.fiches.values()) if (f.decodeur) f.decodeur.fermer();
     }
     debogage() {
       return {
-        bonjour: this.bonjour, pcmRecu: this.pcmRecu, enVol: this.enVol, journal: this.journal,
+        bonjour: this.bonjour, pcmRecu: this.pcmRecu, enVol: this.enVol, journal: this.journal, aTraduire: this.aTraduire.length,
         fiches: [...this.fiches.values()].map((f) => ({ id: f.id, mime: f.mime, etat: f.etat, codec: f.info && f.info.codec })),
         suites: this.ligne.suites.map((s) => [+(s.k0 / F).toFixed(2), +(s.k1 / F).toFixed(2)]),
         couverts: this.couverts.liste.map(([a, b]) => [+(a / F).toFixed(2), +(b / F).toFixed(2)]),

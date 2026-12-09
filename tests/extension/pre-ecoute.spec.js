@@ -233,3 +233,33 @@ test('Sans clé Groq, le mode précis explique quoi faire et l’écoute gratuit
   expect(etat.mode).toBe('gratuit');
   expect(etat.message).toMatch(/clé Groq/);
 });
+
+// Mesure du 9 déc. (film de 2 h) : une traduction par extrait, ~950 demandes par film pour 1 000 permises par jour chez
+// Groq. Avec de l'avance, les extraits partent à traduire par lots ; chaque réplique reste traduite et prête à l'heure.
+test('Pré-écoute : les traductions partent par lots, et restent prêtes avant la voix', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/hls.html?flux=/medias/hls-separe/long.m3u8&tampon=60');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { ...PRECIS, langueSous: 'fr' } });
+  await page.evaluate(() => { const v = document.querySelector('video'); v.playbackRate = 2; return v.play(); });
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 160, null, { timeout: 150_000, polling: 1000 });
+  const d = await envoyer(fond, onglet, { type: 'debogage' });
+  await page.evaluate(() => document.querySelector('video').pause());
+  const journal = await journalApi();
+  const transcriptions = journal.filter((j) => j.type === 'transcription').length, trad = journal.filter((j) => j.type === 'traduction');
+  const lignes = trad.reduce((n, j) => n + j.lignes, 0);
+  const { lots, morceaux } = d.pre.journal;
+  console.log('Extraits :', morceaux, '; lots :', lots, '; toutes les demandes :', transcriptions, 'transcriptions,', trad.length, 'traductions (' + lignes + ' lignes)');
+  // La pré-écoute seule : le relais en direct du démarrage traduit aussi, phrase par phrase, un nombre de fois qui varie.
+  // Sans lots, il y aurait une demande par extrait.
+  expect(lots).toBeGreaterThan(0);
+  expect(lots / morceaux).toBeLessThanOrEqual(0.6);
+  expect(Math.max(...trad.map((j) => j.lignes))).toBeGreaterThanOrEqual(6);   // un lot réunit vraiment plusieurs extraits
+  // Toutes les répliques déjà passées : traduites, et prêtes au moins une demi-seconde avant la voix
+  const passees = d.repliques.filter((c) => c.debut > 5 && c.fin < d.temps && !c.musique);
+  expect(passees.length).toBeGreaterThan(10);
+  for (const c of passees) { expect(c.texte).toMatch(/^\[fr\]/); expect(c.pretA).toBeLessThanOrEqual(c.debut - 0.5); }
+});
