@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Réplique · Fiche d’essais réels</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&display=swap">
+<style>
+@font-face { font-family: "Inter"; src: url("../extension/polices/inter-latin.woff2") format("woff2"); font-weight: 100 900; }
+:root {
+  --bg: #F7F2EC; --surface: #FFFFFF; --ink: #1C1714; --ink-soft: #5E534B; --line: #E6DDD5;
+  --primary: #B65F27; --primary-strong: #8A4418; --primary-soft: #F6E8DE;
+  --ok: #0B7A4E; --no: #B4183F;
+  --font-display: "Archivo", "Arial Narrow", Arial, sans-serif;
+  --font-body: "Inter", system-ui, "Segoe UI", sans-serif;
+}
+@page { size: A4; margin: 11mm 12mm; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 400 9.6pt/1.38 var(--font-body); }
+.page { max-width: 186mm; margin: 0 auto; }
+header { display: grid; grid-template-columns: 1fr auto; gap: 4mm; align-items: end; padding-bottom: 3mm; border-bottom: 2px solid var(--primary); }
+.marque { font: 700 8pt var(--font-body); letter-spacing: .14em; text-transform: uppercase; color: var(--primary); }
+h1 { margin: 1mm 0 0; font: 850 21pt/1 var(--font-display); font-stretch: 82%; letter-spacing: -.02em; }
+.sous { margin: 1.4mm 0 0; color: var(--ink-soft); }
+.meta { display: grid; grid-template-columns: auto 34mm; gap: 1.6mm 2mm; font-size: 8.4pt; color: var(--ink-soft); }
+.meta span:nth-child(even) { border-bottom: 1px solid var(--line); }
+.avant { margin: 3.2mm 0; padding: 2.6mm 3.4mm; background: var(--primary-soft); border-radius: 8px; display: grid; grid-template-columns: auto 1fr; gap: 1mm 3mm; }
+.avant b { font: 800 10pt var(--font-display); font-stretch: 88%; color: var(--primary-strong); grid-row: span 2; align-self: center; }
+.avant ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: .6mm 5mm; }
+.avant li::before { content: "☐ "; color: var(--primary); }
+h2 { font: 800 11pt var(--font-display); font-stretch: 86%; margin: 3.4mm 0 1.6mm; color: var(--primary-strong); letter-spacing: .01em; }
+.essais { display: grid; grid-template-columns: 1fr 1fr; gap: 2.4mm; }
+.essai { border: 1px solid var(--line); border-radius: 8px; padding: 2.4mm 3mm 2.2mm; break-inside: avoid; display: flex; flex-direction: column; gap: 1mm; }
+.essai h3 { margin: 0; display: flex; gap: 2mm; align-items: baseline; font: 750 10pt var(--font-display); font-stretch: 90%; }
+.essai h3 i { font-style: normal; flex: none; width: 5.4mm; height: 5.4mm; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font: 800 8pt var(--font-body); }
+.essai p { margin: 0; }
+.essai .fais { color: var(--ink); }
+.essai .voir { color: var(--ink-soft); }
+.essai .voir b { color: var(--ok); font-weight: 650; }
+.essai .verdict { margin-top: auto; padding-top: 1.4mm; display: grid; grid-template-columns: auto auto 1fr; gap: 3mm; align-items: end; font-size: 8.4pt; color: var(--ink-soft); }
+.case { display: inline-flex; gap: 1.2mm; align-items: center; white-space: nowrap; }
+.case::before { content: ""; width: 3.4mm; height: 3.4mm; border: 1.3px solid var(--ink-soft); border-radius: 2px; }
+.case.ok { color: var(--ok); } .case.no { color: var(--no); }
+.ligne { border-bottom: 1px dotted var(--ink-soft); height: 4mm; }
+kbd { font: 600 8pt var(--font-body); padding: 0 1.2mm; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; background: var(--bg); white-space: nowrap; }
+q { font-style: italic; quotes: "« " " »"; }
+.saut { break-before: page; }
+.bas { display: grid; grid-template-columns: 1.15fr 1fr; gap: 2.4mm; margin-top: 2.4mm; }
+.boite { border: 1px solid var(--line); border-radius: 8px; padding: 2.4mm 3mm; break-inside: avoid; }
+.boite ol, .boite ul { margin: .8mm 0 0; padding-left: 4.4mm; }
+.boite li { margin: .4mm 0; }
+.notes { display: grid; gap: 0; margin-top: 1mm; }
+.notes .ligne { height: 6.2mm; }
+footer { margin-top: 2.4mm; font-size: 7.6pt; color: var(--ink-soft); display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <div class="marque">Réplique · essais réels</div>
+      <h1>Une soirée devant de vrais films</h1>
+      <p class="sous">Mes tests passent par de fausses pages. Ici, c’est toi devant de vraies vidéos, dans Firefox. Coche, et note ce que tu vois quand ça rate.</p>
+    </div>
+    <div class="meta"><span>Date</span><span></span><span>Version (bas du panneau)</span><span></span><span>Navigateur</span><span>Firefox</span></div>
+  </header>
+
+  <div class="avant">
+    <b>Avant<br>de commencer</b>
+    <ul>
+      <li>Le bas du panneau dit <q>Réplique 0.8.17</q>.</li>
+      <li>Ta clé Groq est enregistrée (moteur <q>Précis</q>).</li>
+      <li>Sous-titres en <q>Français</q> dans le panneau.</li>
+      <li>Le son de l’ordinateur est allumé.</li>
+    </ul>
+  </div>
+
+  <h2>Les essais (12, environ 1 h 30)</h2>
+  <div class="essais">
+    <section class="essai">
+      <h3><i>1</i>Une vidéo parlée en anglais</h3>
+      <p class="fais">Sur YouTube, ouvre une conférence en anglais (TED, par exemple) et lance-la avec le son.</p>
+      <p class="voir">Tu dois voir : <b>les sous-titres arrivent tout seuls, en français</b>. La pastille dit <q>Pré-écoute : … s de sous-titres prêtes d’avance</q>. Chaque phrase apparaît en même temps que la voix.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>2</i>Les mots sont justes</h3>
+      <p class="fais">Sur la même vidéo, mets les sous-titres en <q>English</q> dans le panneau et écoute 2 minutes.</p>
+      <p class="voir">Tu dois voir : <b>le texte anglais reprend les mots dits</b>, avec la ponctuation. Note une phrase fausse si tu en vois une.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>3</i>Une chanson</h3>
+      <p class="fais">Ouvre un clip de chanson sur YouTube (paroles en anglais ou en français).</p>
+      <p class="voir">Tu dois voir : <b>les paroles en italique entre deux notes, « ♪ … ♪ »</b>. Pendant l’intro sans voix : la plaque <q>♪ Musique ♪</q>.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>4</i>Des paroles sur une musique</h3>
+      <p class="fais">Ouvre une scène de film ou une bande-annonce où l’on parle pendant que la musique joue.</p>
+      <p class="voir">Tu dois voir : <b>les répliques parlées restent du texte normal</b>, sans notes ♪. Aucune phrase inventée pendant la musique seule.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>5</i>Une autre langue</h3>
+      <p class="fais">Ouvre une vidéo en anglais où quelqu’un parle aussi une autre langue (yoruba, espagnol…).</p>
+      <p class="voir">Tu dois voir : <b>la mention entre crochets, par exemple « [en yoruba] »</b>, au lieu d’une traduction inventée.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>6</i>Un fichier .srt mal calé</h3>
+      <p class="fais">Prends un film et un .srt d’une autre version du film (souvent décalé de quelques secondes). Glisse le fichier sur la vidéo.</p>
+      <p class="voir">Tu dois voir : <b>la pastille <q>Calé sur la voix : … s</q></b>, puis chaque réplique avec la voix. Fichier déjà juste : <q>0,0 s</q>, c’est bon aussi.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>7</i>Les raccourcis en plein écran</h3>
+      <p class="fais">Passe la vidéo en plein écran. Appuie sur <kbd>Alt</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd>, puis <kbd>Alt</kbd>+<kbd>Maj</kbd>+<kbd>→</kbd>, puis <kbd>Alt</kbd>+<kbd>Maj</kbd>+<kbd>S</kbd> deux fois.</p>
+      <p class="voir">Tu dois voir : <b>R revoit la dernière réplique</b>, → décale de 0,1 s, S éteint puis rallume. Le plein écran reste.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>8</i>Un saut dans la vidéo</h3>
+      <p class="fais">Au milieu d’une longue vidéo, clique 20 minutes plus loin dans la barre de lecture.</p>
+      <p class="voir">Tu dois voir : <b>les sous-titres reviennent en quelques secondes</b>, puis de nouveau en même temps que la voix.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>9</i>La petite fenêtre</h3>
+      <p class="fais">Ouvre la petite fenêtre de Firefox (le bouton sur la vidéo), puis va dans un autre onglet.</p>
+      <p class="voir">Tu dois voir : <b>les sous-titres en bas de la petite fenêtre</b>, même quand tu regardes un autre onglet.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>10</i>Le texte complet</h3>
+      <p class="fais">Dans le panneau, clique <q>Texte complet</q>. Cherche un mot, puis clique une phrase.</p>
+      <p class="voir">Tu dois voir : <b>tout le texte dans la barre de côté</b>, la phrase en cours mise en avant. Le clic ramène la vidéo à cette phrase.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>11</i>Le film se souvient</h3>
+      <p class="fais">Après l’essai 6, ferme l’onglet du film, puis rouvre-le.</p>
+      <p class="voir">Tu dois voir : <b>le panneau dit <q>Retrouvé (déjà vu)</q></b> et le fichier revient, bien calé, sans rien refaire.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+    <section class="essai">
+      <h3><i>12</i>Un long film, jusqu’au bout</h3>
+      <p class="fais">Regarde au moins une heure d’un même film ou d’une longue vidéo, sans y toucher.</p>
+      <p class="voir">Tu dois voir : <b>aucune saccade, un ordinateur qui reste calme</b>, des sous-titres jusqu’à la fin. Note l’heure si un message parle d’une limite de Groq.</p>
+      <div class="verdict"><span class="case ok">Réussi</span><span class="case no">Raté</span><span class="ligne"></span></div>
+    </section>
+  </div>
+
+  <div class="bas">
+    <div class="boite">
+      <h2 style="margin-top:0">Quand un essai rate</h2>
+      <ol>
+        <li>Note le site, l’heure dans la vidéo et ce que tu as vu.</li>
+        <li>Ouvre le panneau, <q>Réglages fins</q>, puis <q>Copier le diagnostic</q>.</li>
+        <li>Colle-le-moi avec ta note. Il ne contient ni texte, ni adresse, ni titre.</li>
+      </ol>
+      <p style="margin:1.4mm 0 0;color:var(--ink-soft)">Chaque défaut noté devient une correction et un test qui empêche son retour.</p>
+    </div>
+    <div class="boite">
+      <h2 style="margin-top:0">Mes notes</h2>
+      <div class="notes"><span class="ligne"></span><span class="ligne"></span><span class="ligne"></span><span class="ligne"></span></div>
+    </div>
+  </div>
+  <footer><span>Pas Netflix, Disney+ ni Prime Video : leur son est protégé (un fichier .srt y marche).</span><span>Fiche du 9 décembre 2026</span></footer>
+</div>
+</body>
+</html>
