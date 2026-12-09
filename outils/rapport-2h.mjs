@@ -137,7 +137,7 @@ th, td { text-align: left; padding: 1mm 1.6mm; border-bottom: 1px solid #E6DDD5;
 .note { color: #5E534B; font-size: 7.8pt; margin-top: 2mm; }
 .saut { break-before: page; }
 </style></head><body><div class="page">
-<header><div class="marque">Réplique 0.8.17 · mesure de vitesse</div><h1>Un film de 2 h, du début à la fin</h1>
+<header><div class="marque">Réplique 0.8.18 · mesure de vitesse</div><h1>Un film de 2 h, du début à la fin</h1>
 <p class="sous">Mesuré le ${new Date(resume.debut || Date.now()).toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' })}, en temps réel, minute par minute. Mode précis, film anglais, sous-titres français : transcription et traduction, le cas le plus lourd. Chaque navigateur avec Réplique est comparé au même navigateur sans Réplique, devant le même film.</p></header>
 ${conclusions ? `<div class="verdict">${conclusions}</div>` : ''}
 <div class="blocs">${tuiles(FF, 'Firefox (ton navigateur)')}${tuiles(CH, 'Chromium (Chrome, Edge)')}</div>
