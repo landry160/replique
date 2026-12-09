@@ -37,7 +37,10 @@
     },
     {
       "matches": ["<all_urls>"],
-      "js": ["lib/commun.js", "lib/srt.js", "lib/repliques.js", "lib/fmp4.js", "lib/webm.js", "lib/audio.js", "lib/recalage.js", "lib/incruste.js", "contenu.js"],
+      "js": ["lib/commun.js", "lib/srt.js", "lib/repliques.js", "lib/fmp4.js", "lib/webm.js", "lib/audio.js", "lib/recalage.js", "lib/incruste.js",
+        "page/etat.js", "page/videos.js", "page/affichage.js", "page/incrustes.js", "page/petite-fenetre.js", "page/traduction.js",
+        "page/ecoute-gratuite.js", "page/ecoute-directe.js", "page/pre-ecoute.js", "page/recalage.js", "page/souvenir.js",
+        "page/recherche.js", "page/demarrage.js", "page/gestes.js", "page/diagnostic.js", "contenu.js"],
       "run_at": "document_start",
       "all_frames": true,
       "match_origin_as_fallback": true

@@ -204,7 +204,8 @@ Le serveur de test doit être fermé avant `npm test` (il démarre le sien).
 extension/
   manifest.json      Chrome 135 au minimum
   crochet-page.js    dans la page : garde une copie du son que le lecteur charge en avance (Media Source Extensions)
-  contenu.js         trouve la vidéo, s'allume tout seul, affiche le texte (styles, mot allumé, plein écran), écoute gratuite et sa ponctuation, pré-écoute, recalage d'un fichier, raccourcis
+  contenu.js         les vidéos qui arrivent, les messages du panneau et le départ
+  page/              le reste du script de la page, par métier : état commun (etat.js, l'objet P que tous partagent), vidéos, affichage, sous-titres déjà dans l'image, petite fenêtre, traduction, écoutes (gratuite, directe, pré-écoute), recalage, souvenir des films, recherche, démarrage, gestes, diagnostic ; l'ordre est celui du manifeste
   lib/               .srt/.vtt, répliques, heure des mots et défilement, typographie et ponctuation, MP4 fragmenté, WebM en continu, décodage WebCodecs et son à 16 kHz, recalage sur la voix (recalage.js)
   fond.js            appels à Groq (Whisper 18 par minute au plus ; GPT-OSS pour traduire et ponctuer, 25 ponctuations par minute au plus ; pour chaque usage, le premier modèle que Groq propose encore, et le suivant s’il en coupe un), traduction intégrée, état des onglets, raccourcis clavier
   traduction.*       document hors écran pour la traduction intégrée de Chrome

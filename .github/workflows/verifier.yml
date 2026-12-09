@@ -20,7 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       # Chaque fichier de l'extension et des outils se lit (aucune erreur de syntaxe)
-      - run: for f in extension/*.js extension/lib/*.js outils/*.mjs tests/serveur.mjs; do node --check "$f" || exit 1; done
+      - run: for f in extension/*.js extension/lib/*.js extension/page/*.js outils/*.mjs tests/serveur.mjs; do node --check "$f" || exit 1; done
       # Le manifeste et la version du panneau disent la même version que package.json
       - run: |
           v=$(node -p "require('./package.json').version")
