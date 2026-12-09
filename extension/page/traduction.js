@@ -66,5 +66,5 @@
     return reps;
   }
 
-  Object.assign(P, { autreTexte, T, traduireRepliques });
+  Object.assign(P, { autreTexte, T, traduireRepliques, TRADUCTION_INDISPONIBLE });
 })();

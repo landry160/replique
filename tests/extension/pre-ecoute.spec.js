@@ -237,6 +237,7 @@ test('Sans clé Groq, le mode précis explique quoi faire et l’écoute gratuit
 // Mesure du 9 déc. (film de 2 h) : une traduction par extrait, ~950 demandes par film pour 1 000 permises par jour chez
 // Groq. Avec de l'avance, les extraits partent à traduire par lots ; chaque réplique reste traduite et prête à l'heure.
 test('Pré-écoute : les traductions partent par lots, et restent prêtes avant la voix', async ({ page, fond }) => {
+  test.setTimeout(180_000);   // à vitesse normale : en 2×, la marge avant l'image double et les lots sont plus petits
   await journalApi(true);
   await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
   await page.goto('/pages/hls.html?flux=/medias/hls-separe/long.m3u8&tampon=60');
@@ -244,8 +245,8 @@ test('Pré-écoute : les traductions partent par lots, et restent prêtes avant 
   const onglet = await ongletDe(fond, '/pages/hls.html');
   await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
   await envoyer(fond, onglet, { type: 'appliquer', reglages: { ...PRECIS, langueSous: 'fr' } });
-  await page.evaluate(() => { const v = document.querySelector('video'); v.playbackRate = 2; return v.play(); });
-  await page.waitForFunction(() => document.querySelector('video').currentTime > 160, null, { timeout: 150_000, polling: 1000 });
+  await page.evaluate(() => { const v = document.querySelector('video'); return v.play(); });
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 110, null, { timeout: 150_000, polling: 1000 });
   const d = await envoyer(fond, onglet, { type: 'debogage' });
   await page.evaluate(() => document.querySelector('video').pause());
   const journal = await journalApi();
@@ -262,4 +263,96 @@ test('Pré-écoute : les traductions partent par lots, et restent prêtes avant 
   const passees = d.repliques.filter((c) => c.debut > 5 && c.fin < d.temps && !c.musique);
   expect(passees.length).toBeGreaterThan(10);
   for (const c of passees) { expect(c.texte).toMatch(/^\[fr\]/); expect(c.pretA).toBeLessThanOrEqual(c.debut - 0.5); }
+});
+
+// Relecture du 9 déc., avant la 0.8.18 : ce que les lots avaient fait reculer
+const reglerGroq = (o) => fetch(SERVEUR + '/__groq', { method: 'POST', body: JSON.stringify(o) });
+const debogage = (fond, onglet) => envoyer(fond, onglet, { type: 'debogage' });
+async function ouvrirLong(page, fond, vider = true) {
+  if (vider) await journalApi(true);
+  await reglerStockage(fond, { cleGroq: 'gsk_test', apiBase: FAUSSE_API });
+  await page.goto('/pages/hls.html?flux=/medias/hls-separe/long.m3u8&tampon=60');
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 20_000 });
+  const onglet = await ongletDe(fond, '/pages/hls.html');
+  await expect.poll(() => adressesDesCadres(fond, onglet)).toHaveLength(1);
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { ...PRECIS, langueSous: 'fr' } });
+  await page.evaluate(() => document.querySelector('video').play());
+  return onglet;
+}
+
+test('Lots : éteindre puis rallumer ne perd pas les extraits qui attendaient leur traduction', async ({ page, fond }) => {
+  const onglet = await ouvrirLong(page, fond);
+  // Des extraits transcrits attendent leur lot
+  await expect.poll(async () => (await debogage(fond, onglet)).pre.aTraduire, { timeout: 60_000, intervals: [200] }).toBeGreaterThanOrEqual(2);
+  await envoyer(fond, onglet, { type: 'arreter' });
+  const faites = (await journalApi()).filter((j) => j.type === 'transcription').length;
+  await page.evaluate(() => document.querySelector('video').pause());
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: true } });
+  // Ils sont toujours là au rallumage, sans repasser par Whisper (le lecteur ne redonne pas ce son)
+  await expect.poll(async () => { const d = await debogage(fond, onglet); return d.pre ? d.pre.aTraduire : 0; }, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  // Et ils finissent traduits et affichables
+  await page.evaluate(() => document.querySelector('video').play());
+  const loin = async () => { const d = await debogage(fond, onglet); return Math.max(0, ...d.repliques.filter((c) => !c.musique && /^\[fr\]/.test(c.texte)).map((c) => c.debut)) - d.temps; };
+  await expect.poll(loin, { timeout: 60_000 }).toBeGreaterThan(10);
+  expect(faites).toBeGreaterThan(0);
+});
+
+test('Lots : la traduction tombe puis revient : le lot est redemandé, rien ne reste en version originale', async ({ page, fond }) => {
+  const onglet = await ouvrirLong(page, fond);
+  await expect.poll(async () => (await debogage(fond, onglet)).repliques.filter((c) => /^\[fr\]/.test(c.texte)).length, { timeout: 60_000 }).toBeGreaterThan(0);
+  await reglerGroq({ panneTraduction: true });
+  await expect.poll(async () => (await journalApi()).filter((j) => j.type === 'traduction-panne').length, { timeout: 60_000, intervals: [100] }).toBeGreaterThan(0);
+  const coupure = (await debogage(fond, onglet)).temps;
+  await reglerGroq({ panneTraduction: false });
+  await page.waitForFunction((t) => document.querySelector('video').currentTime > t, coupure + 25, { timeout: 60_000, polling: 500 });
+  const d = await debogage(fond, onglet);
+  const apres = d.repliques.filter((c) => !c.musique && c.debut > coupure + 5);
+  expect(apres.length).toBeGreaterThan(3);
+  expect(apres.filter((c) => !/^\[fr\]/.test(c.texte)).map((c) => c.debut)).toEqual([]);
+});
+
+test('Lots : la traduction reste en panne : la version originale s’affiche quand même à temps, et le panneau le dit', async ({ page, fond }) => {
+  const onglet = await ouvrirLong(page, fond);
+  await reglerGroq({ panneTraduction: true });
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 45, null, { timeout: 90_000, polling: 500 });
+  const d = await debogage(fond, onglet);
+  await reglerGroq({ panneTraduction: false });
+  const passees = d.repliques.filter((c) => !c.musique && c.debut > 20 && c.fin < d.temps);
+  expect(passees.length).toBeGreaterThan(3);
+  for (const c of passees) expect(c.pretA).toBeLessThanOrEqual(c.debut - 0.5);
+  expect(d.message).toContain('Traduction indisponible');
+});
+
+test('Lots : une traduction qui répond en 2 s, dès le début du film : jamais la version originale à sa place', async ({ page, fond }) => {
+  await journalApi(true);
+  await reglerGroq({ lenteurTraduction: 2000 });
+  const onglet = await ouvrirLong(page, fond, false);
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 25, null, { timeout: 60_000, polling: 500 });
+  const d = await debogage(fond, onglet);
+  await reglerGroq({ lenteurTraduction: 0 });
+  const paroles = d.repliques.filter((c) => !c.musique);
+  expect(paroles.length).toBeGreaterThan(3);
+  expect(paroles.filter((c) => !/^\[fr\]/.test(c.texte)).map((c) => c.debut)).toEqual([]);
+});
+
+test('Vidéo suivante dans le même lecteur : les répliques de la première ne restent pas sur la seconde, qui est écoutée', async ({ page, fond }) => {
+  const onglet = await ouvrirLong(page, fond);
+  // Le début est écouté ; puis un saut plus loin que la fin du film suivant : ces répliques-là ne peuvent venir que du premier
+  const tardives = async () => (await debogage(fond, onglet)).repliques.filter((c) => c.debut > DUREE + 1).length;
+  await expect.poll(async () => (await debogage(fond, onglet)).repliques.length, { timeout: 60_000 }).toBeGreaterThan(5);
+  await allerA(page, DUREE + 4);
+  await expect.poll(tardives, { timeout: 60_000 }).toBeGreaterThan(2);
+  await journalApi(true);
+  // Comme YouTube : la même balise <video>, une nouvelle source (ici un film plus court)
+  await page.evaluate(() => { const l = window.__lecteur; l.hls.destroy(); const h = l.hls = new Hls({ maxBufferLength: 30 }); h.loadSource('/medias/hls-opus/master.m3u8'); h.attachMedia(document.querySelector('video')); });
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 2, null, { timeout: 20_000 });
+  await page.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 0; return v.play(); });
+  await expect.poll(async () => (await journalApi()).filter((j) => j.type === 'transcription').length, { timeout: 40_000 }).toBeGreaterThan(1);
+  await expect.poll(async () => (await debogage(fond, onglet)).repliques.filter((c) => !c.musique).length, { timeout: 40_000 }).toBeGreaterThan(2);
+  expect(await tardives()).toBe(0);
+  const d = await debogage(fond, onglet);
+  expect(d.mode).toBe('precis');
+  // Chaque réplique commence avec une voix de CE film
+  const seules = d.repliques.filter((c) => !c.musique && !REPLIQUES.some((r) => c.debut >= r.debut - 0.4 && c.debut <= r.fin));
+  expect(seules.map((c) => +c.debut.toFixed(1))).toEqual([]);
 });

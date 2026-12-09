@@ -3,7 +3,7 @@
   'use strict';
   const STP = globalThis.STP, P = STP && STP.page;
   if (!P) return;   // déjà actif dans ce cadre (voir page/etat.js)
-  const { F, C, versFond, sonPourFond, voterLangue, autreLangueEntendue, langueDuFilm, etat, traduireRepliques, EcouteDirecte } = P;
+  const { F, C, versFond, sonPourFond, voterLangue, autreLangueEntendue, langueDuFilm, etat, traduireRepliques, TRADUCTION_INDISPONIBLE, EcouteDirecte } = P;
 
   // ---------- Pré-écoute : le son déjà chargé par le lecteur, transcrit avant qu'on l'entende ----------
   // Les octets du son envoyés par le script de la page. Firefox : ce sont des objets de la page, cloisonnés ; les lecteurs
@@ -24,7 +24,10 @@
   // Mesure du 9 déc. (film de 2 h) : une demande par extrait, soit ~950 traductions par film, pour 1 000 permises par
   // jour chez Groq. Un lot part quand son premier extrait arrive à moins de 15 s de l'image, qu'il compte 40 lignes,
   // ou qu'il attend depuis 45 s (vidéo en pause). Un lecteur qui garde peu d'avance retombe sur un extrait par demande.
-  const LOTS = { marge: 15, lignes: 40, attente: 45_000 };
+  // Une traduction ratée est redemandée ; à 4 s de l'image, la version originale s'affiche plutôt qu'un trou.
+  // (Une demande partie depuis moins de 6 s est encore attendue : au début du film, l'image est toujours à moins de 4 s.)
+  const LOTS = { marge: 15, lignes: 40, attente: 45_000, originale: 4, lente: 6000 };
+  const sourceDe = (video) => video.currentSrc || video.src || '';
   class PreEcoute {
     // options.surSon : le son seulement, sans transcription (recalage d'un fichier) ; options.surEchec : son illisible
     constructor(video, options = {}) {
@@ -34,7 +37,11 @@
       this.ligne = new STP.LigneSon(); this.pris = new STP.Intervalles(); this.couverts = new STP.Intervalles();
       this.enVol = 0; this.bonjour = false; this.pcmRecu = false; this.arrete = false; this.pauseJusqua = 0; this.echecs = 0;
       this.aTraduire = [];   // extraits transcrits qui attendent leur lot de traduction
+      this.enTraduction = [];   // extraits partis à traduire
+      this.lotsRates = 0; this.lotsPause = 0;
       this.langues = P.reglages.langueFilm + '>' + P.reglages.langueSous;
+      this.src = sourceDe(video);
+      if (!this.surSon) { this.reprendreLots(); this.rangerPour(); }
       this.debut = Date.now();
       this.journal = { morceaux: 0, silences: 0, erreurs: 0 };
     }
@@ -51,16 +58,33 @@
         this.minuterie = setInterval(() => this.cycle(), 500);
       });
     }
+    // Les répliques gardées valent pour une vidéo et une langue : sans ça, celles d'une vidéo restaient sur la suivante
+    // quand le lecteur garde la même balise <video>, comme YouTube (reproduit le 9 déc.)
+    rangerPour() {
+      const pour = this.src + '|' + P.reglages.langueSous;
+      if (C.iaPour !== pour) { C.ia.vider(); C.iaPour = pour; }
+    }
+    verifierSource() {
+      const src = sourceDe(this.video);
+      if (!src || src === this.src) return;
+      const premiere = !this.src;
+      this.src = src;
+      if (this.surSon) return;
+      if (premiere) { this.rangerPour(); return; }
+      this.ligne = new STP.LigneSon();
+      this.recommencer();
+    }
     utiliseMse() {
-      const src = this.video.currentSrc || this.video.src || '';
+      const src = sourceDe(this.video);
       return src.startsWith('blob:') || [...this.fiches.values()].some((f) => this.appartient(f));
     }
     appartient(f) {
-      const src = this.video.currentSrc || this.video.src || '', url = this.urls.get(f.ms);
+      const src = sourceDe(this.video), url = this.urls.get(f.ms);
       return url && src ? url === src : true;
     }
     recevoir(m) {
       if (!m || this.arrete) return;
+      this.verifierSource();
       if (m.kind === 'hello') { this.bonjour = true; if (this.surBonjour) this.surBonjour(); return; }
       if (m.kind === 'ms') { this.urls.set(m.ms, m.url); return; }
       if (m.kind === 'sb') {
@@ -99,7 +123,7 @@
       f.info = info;
       if (!info.codec) { f.etat = 'codec'; return; }
       f.etat = 'preparation';
-      const d = f.decodeur = new STP.Decodeur(info, (t, sr, mono) => this.pcm(t, sr, mono), () => { this.journal.erreurs++; });
+      const d = f.decodeur = new STP.Decodeur(info, (t, sr, mono) => { if (this.appartient(f)) this.pcm(t, sr, mono); }, () => { this.journal.erreurs++; });
       const ok = await d.preparer();
       if (this.arrete || f.decodeur !== d) return;
       if (!ok) { f.etat = 'codec'; return; }
@@ -125,7 +149,7 @@
         if (f.decodeur) f.decodeur.fermer();
         if (avecSon) f.attente.unshift(m);
         f.info = info; f.etat = 'preparation';
-        const d = f.decodeur = new STP.Decodeur(info, (t, sr, mono) => this.pcm(t, sr, mono), () => { this.journal.erreurs++; });
+        const d = f.decodeur = new STP.Decodeur(info, (t, sr, mono) => { if (this.appartient(f)) this.pcm(t, sr, mono); }, () => { this.journal.erreurs++; });
         const ok = await d.preparer();
         if (this.arrete || f.decodeur !== d) return;
         if (!ok) { f.etat = 'codec'; return; }
@@ -156,12 +180,13 @@
     }
     cycle() {
       if (this.arrete) return;
+      this.verifierSource();
       if (this.surSon) {   // son seulement : vérifier qu'il arrive bien
         if (!this.pcmRecu && !this.video.paused && Date.now() - this.debut > 8000 && !this.signale) { this.signale = true; this.echec('aucun son lisible'); }
         return;
       }
       this.lancerMorceaux();
-      if (this.aTraduire.length) this.traduireLots();
+      if (this.aTraduire.length || this.enTraduction.length) this.traduireLots();
       const kp = Math.floor(this.video.currentTime * F);
       this.ligne.oublierAvant(kp - 60 * F);
       if (!this.pcmRecu && !this.video.paused && Date.now() - this.debut > 8000 && !this.signale) {
@@ -285,7 +310,7 @@
         if (marques) { reps = marques; this.journal.autreLangue = (this.journal.autreLangue || 0) + 1; }
         const de = entendue === 'fr' || entendue === 'en' ? entendue : langueDuFilm(), vers = P.reglages.langueSous;
         if (!marques && reps.length && de && vers && de !== vers) {
-          this.aTraduire.push({ m, reps, musiques: tri.musiques, de, vers, generation, depuis: Date.now() });
+          this.aTraduire.push({ m: { a: m.a, b: m.b }, reps, musiques: tri.musiques, de, vers, generation, depuis: Date.now() });
           this.traduireLots();
         } else this.ranger(m, reps.concat(tri.musiques));
         this.lancerMorceaux();
@@ -298,12 +323,25 @@
       C.ia.ajouter(reps);
       this.couverts.ajouter(m.a, m.b);
     }
+    // Un extrait à moins de s secondes de l'image (à la vitesse de lecture), ou déjà passé
+    proche(x, s) { return x.m.a / F - this.video.currentTime < s * Math.max(1, this.video.playbackRate || 1); }
+    // L'image arrive et la traduction n'est pas là : la version originale plutôt qu'un trou
+    enOriginale(liste) {
+      if (!liste.length) return;
+      for (const x of liste) { x.fait = true; this.ranger(x.m, x.reps.concat(x.musiques)); }
+      etat('alerte', TRADUCTION_INDISPONIBLE);
+    }
     traduireLots() {
       if (this.arrete) return;
-      let file = this.aTraduire.filter((x) => x.generation === this.generation).sort((a, b) => a.m.a - b.m.a);
+      const enPause = Date.now() < this.lotsPause;
+      this.enOriginale(this.enTraduction.filter((x) => !x.fait && Date.now() - x.parti > LOTS.lente && x.generation === this.generation && this.proche(x, LOTS.originale)));
+      this.enOriginale(this.aTraduire.filter((x) => x.generation === this.generation && (x.rates || enPause) && this.proche(x, LOTS.originale)));
+      let file = this.aTraduire.filter((x) => !x.fait && x.generation === this.generation).sort((a, b) => a.m.a - b.m.a);
+      this.aTraduire = file;
+      if (enPause) return;
       while (file.length) {
         const premier = file[0], lignes = file.reduce((n, x) => n + x.reps.length, 0);
-        const proche = premier.m.a / F - this.video.currentTime < LOTS.marge;
+        const proche = this.proche(premier, LOTS.marge);
         const vieux = Date.now() - Math.min(...file.map((x) => x.depuis)) > LOTS.attente;
         if (!proche && !vieux && lignes < LOTS.lignes) break;
         // Dans l'ordre du film, jusqu'à 40 lignes de la même paire de langues
@@ -321,13 +359,38 @@
     }
     async envoyerLot(lot) {
       this.journal.lots = (this.journal.lots || 0) + 1;   // pour le diagnostic : demandes de traduction
-      const traduites = await traduireRepliques(lot.flatMap((x) => x.reps), lot[0].de, lot[0].vers);
-      let k = 0;
-      for (const x of lot) {
-        const reps = traduites.slice(k, k += x.reps.length);
-        if (!this.arrete && x.generation === this.generation) this.ranger(x.m, reps.concat(x.musiques));
+      for (const x of lot) x.parti = Date.now();
+      this.enTraduction.push(...lot);
+      const traduites = await traduireRepliques(lot.flatMap((x) => x.reps), lot[0].de, lot[0].vers, true);
+      this.enTraduction = this.enTraduction.filter((x) => !lot.includes(x));
+      if (this.arrete) return;   // gardé pour la reprise (voir garderLots)
+      const attendus = (x) => !x.fait && x.generation === this.generation;
+      if (traduites) {
+        this.lotsRates = 0; this.lotsPause = 0;
+        let k = 0;
+        for (const x of lot) {
+          const reps = traduites.slice(k, k += x.reps.length);
+          if (attendus(x)) this.ranger(x.m, reps.concat(x.musiques));
+        }
+      } else {
+        // Ratée (réseau, limite, délai) : redemandée après une pause de plus en plus longue, 30 s au plus
+        this.lotsPause = Date.now() + Math.min(30_000, 2000 * 2 ** Math.min(5, ++this.lotsRates));
+        for (const x of lot) if (attendus(x)) { x.rates = (x.rates || 0) + 1; this.aTraduire.push(x); }
       }
-      if (!this.arrete) this.lancerMorceaux();
+      this.lancerMorceaux();
+    }
+    // Éteindre puis rallumer (ou passer par un fichier) : le lecteur ne redonne pas ce son. Les extraits déjà transcrits
+    // attendent donc la reprise de la même vidéo, dans les mêmes langues ; rien ne part tant que Réplique est éteinte.
+    garderLots() {
+      const lots = this.aTraduire.concat(this.enTraduction).filter((x) => !x.fait && x.generation === this.generation);
+      if (lots.length) C.lotsGardes = { video: this.video, src: this.src, langues: this.langues, lots };
+    }
+    reprendreLots() {
+      const g = C.lotsGardes;
+      C.lotsGardes = null;
+      if (!g || g.video !== this.video || g.src !== this.src || g.langues !== this.langues) return;
+      this.aTraduire = g.lots.map((x) => ({ ...x, generation: this.generation, depuis: Date.now() }));
+      for (const x of this.aTraduire) this.pris.ajouter(x.m.a, x.m.b);
     }
     echecMorceau(m, rep) {
       this.pris.retirer(m.a, m.b);
@@ -356,7 +419,7 @@
     recommencer() {
       this.langues = P.reglages.langueFilm + '>' + P.reglages.langueSous;
       this.generation = (this.generation || 0) + 1;   // les extraits encore chez Groq ne comptent plus
-      C.ia.vider();
+      C.ia.vider(); C.iaPour = this.src + '|' + P.reglages.langueSous;
       this.pris = new STP.Intervalles(); this.couverts = new STP.Intervalles(); this.aTraduire = [];
       this.lancerMorceaux();
     }
@@ -370,7 +433,8 @@
       P.passerEnDirect('Pré-écoute impossible avec ce lecteur (' + raison + ') : l’IA écoute en direct.');
     }
     arreter() {
-      this.arrete = true; this.aTraduire = [];
+      if (!this.surSon && !this.arrete) this.garderLots();
+      this.arrete = true; this.aTraduire = []; this.enTraduction = [];
       clearInterval(this.minuterie); clearTimeout(this.prevu);
       try { this.port.postMessage({ kind: 'stop' }); this.port.close(); } catch (e) { /* rien */ }
       for (const f of this.fiches.values()) if (f.decodeur) f.decodeur.fermer();

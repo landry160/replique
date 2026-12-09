@@ -82,7 +82,9 @@
   // grand ménage, sans en compter le poids : en texte, un film de 2 h y laissait des centaines de Mo (mesuré le 9 déc.,
   // outils/memoire-firefox.mjs). Un Blob, lui, ne voyage pas dans le message, et son poids est compté : la mémoire
   // plafonne. La messagerie de Chrome n'accepte que du texte, et n'a pas ce défaut.
-  const sonPourFond = (pcm) => { const u8 = STP.wav16(pcm); return firefox ? new Blob([u8], { type: 'audio/wav' }) : STP.enBase64(u8); };
+  // L'adresse de l'extension dit le vrai navigateur (un Chrome peut se présenter comme Firefox sur les pages).
+  const messagerieFirefox = /^moz-extension:/.test(chrome.runtime.getURL(''));
+  const sonPourFond = (pcm) => { const u8 = STP.wav16(pcm); return messagerieFirefox ? new Blob([u8], { type: 'audio/wav' }) : STP.enBase64(u8); };
 
   async function chargerReglages() {
     await verificationEcoute;

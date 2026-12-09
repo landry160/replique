@@ -102,6 +102,10 @@ test('Écoute directe : limite du jour de Groq : une seule demande refusée, pui
   expect(d.mode).toBe('precis');
   const diag = await envoyer(fond, onglet, { type: 'diagnostic' });
   expect(diag.ecoute.groqEnPause).toBe(true);
+  // Éteinte puis rallumée pendant la limite (relecture du 9 déc.) : le démarrage plantait sans un mot, et rien ne venait
+  await envoyer(fond, onglet, { type: 'arreter' });
+  await envoyer(fond, onglet, { type: 'appliquer', reglages: { actif: true } });
+  await expect.poll(async () => (await envoyer(fond, onglet, { type: 'debogage' })).mode, { timeout: 10_000 }).toBe('gratuit');
 });
 
 // Un film n'a presque jamais de vrai silence (ambiance, vent, salle) : ici, un bruit rose vers -43 dB sous tout le film.

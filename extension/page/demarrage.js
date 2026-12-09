@@ -138,7 +138,7 @@
       }
       arreterPre();
       const pre = new PreEcoute(v);
-      const messageAvant = C.message;
+      const messageDepart = C.message;
       const ok = await pre.armer();
       if (jeton !== C.jeton) { pre.arreter(); return; }
       if (ok) {
@@ -147,7 +147,7 @@
         demarrerSecours();
         // Le son déjà chargé part tout de suite chez Groq : une alerte (limite, clé refusée) a pu arriver pendant la mise
         // en route ; « préparation » ne doit pas l'effacer (défaut trouvé le 27 nov. avec la limite du jour)
-        if (C.message === messageAvant) etat('info', 'Pré-écoute : préparation des sous-titres…');
+        if (C.message === messageDepart) etat('info', 'Pré-écoute : préparation des sous-titres…');
         return;
       }
       pre.arreter();

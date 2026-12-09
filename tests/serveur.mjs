@@ -138,7 +138,7 @@ function langueEntendue(chemin, imposee) {
 // comme un vrai modèle qui fusionne deux lignes). Remis à zéro avec le journal.
 const MODELES_ACTIFS = ['whisper-large-v3-turbo', 'whisper-large-v3', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
 const MODELES_COUPES = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
-const GROQ_DEFAUT = () => ({ retires: [], limites: {}, refuseSchema: false, oublier: [] });
+const GROQ_DEFAUT = () => ({ retires: [], limites: {}, refuseSchema: false, oublier: [], panneTraduction: false, lenteurTraduction: 0 });
 let groq = GROQ_DEFAUT();
 function refusModele(res, modele) {
   const m = String(modele || '');
@@ -225,6 +225,12 @@ async function fausseApi(req, res, chemin) {
       json(res, 200, { choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ texte }) }, finish_reason: 'stop' }] });
       return;
     }
+    if (groq.panneTraduction) {   // règle « panneTraduction » : le service de traduction tombe, puis revient
+      journal.push({ type: 'traduction-panne', quand: Date.now() });
+      json(res, 503, { error: { message: 'Service Unavailable', type: 'internal_server_error' } });
+      return;
+    }
+    if (groq.lenteurTraduction) await new Promise((ok) => setTimeout(ok, groq.lenteurTraduction));
     // Même nombre de mots que l'original (« [fr]Réplique entendue 1. »), chaque ligne avec son numéro
     const recues = (demande.lignes || []).map((l, i) => (typeof l === 'string' ? { n: i + 1, texte: l } : l));
     const lignes = recues.filter(l => !groq.oublier.includes(l.n)).map(l => ({ n: l.n, texte: `[${demande.cible || '?'}]${l.texte}` }));
