@@ -6,12 +6,17 @@
   <title>Réplique</title>
   <link rel="stylesheet" href="jetons.css">
   <link rel="stylesheet" href="panneau.css">
+  <link rel="stylesheet" href="lib/nouveautes/nouveautes.css">
+  <link rel="stylesheet" href="aide-panneau.css">
 </head>
 <body>
   <header class="tete">
     <img src="icones/icone-32.png" alt="" width="24" height="24">
     <h1><span>Réplique</span></h1>
-    <button type="button" id="interrupteur" class="switch" role="switch" aria-checked="false" aria-label="Sous-titres sur cette vidéo" disabled>
+    <button type="button" id="aide" data-visite="aide">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>
+    </button>
+    <button type="button" id="interrupteur" data-visite="interrupteur" class="switch" role="switch" aria-checked="false" aria-label="Sous-titres sur cette vidéo" disabled>
       <span class="track"><span class="knob"></span></span>
     </button>
   </header>
@@ -22,7 +27,7 @@
     <span class="aller">Mettre à jour</span>
   </button>
 
-  <p id="ligne-video" class="ligne-video"><span class="pastille" aria-hidden="true"></span><span id="texte-video">Recherche de la vidéo…</span><button type="button" id="texte-complet" class="lien texte-complet" hidden>Texte complet</button></p>
+  <p id="ligne-video" class="ligne-video" data-prive><span class="pastille" aria-hidden="true"></span><span id="texte-video">Recherche de la vidéo…</span><button type="button" id="texte-complet" class="lien texte-complet" hidden>Texte complet</button></p>
 
   <section id="vide" class="vide" hidden>
     <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M7 15h4M13 15h4M7 11h10"/></svg>
@@ -31,7 +36,7 @@
   </section>
 
   <main id="reglages" hidden>
-    <fieldset class="rangee">
+    <fieldset class="rangee" data-visite="langue">
       <legend>Sous-titres en</legend>
       <div class="seg">
         <input type="radio" name="langueSous" id="sous-fr" value="fr"><label for="sous-fr">Français</label>
@@ -39,7 +44,7 @@
       </div>
     </fieldset>
 
-    <fieldset class="rangee">
+    <fieldset class="rangee" data-visite="source">
       <legend>Texte</legend>
       <div class="seg">
         <input type="radio" name="source" id="source-ia" value="ia"><label for="source-ia">L’IA écoute</label>
@@ -67,7 +72,7 @@
       <div id="bloc-cle" class="carte" hidden>
         <label for="cle">Ta clé Groq (la même que dans Verbe)</label>
         <div class="champ">
-          <input type="password" id="cle" placeholder="gsk_…" autocomplete="off" spellcheck="false">
+          <input type="password" id="cle" data-prive placeholder="gsk_…" autocomplete="off" spellcheck="false">
           <button type="button" id="enregistrer-cle" class="btn-1">Enregistrer</button>
         </div>
         <p class="note"><a href="https://console.groq.com/keys" target="_blank" rel="noopener">Obtenir une clé gratuite</a> · deux minutes.</p>
@@ -92,7 +97,7 @@
     <p id="statut" class="statut" role="status" aria-live="polite" hidden></p>
     <button type="button" id="oublier-film" class="lien" hidden>Oublier ce film</button>
 
-    <details class="fins" id="fins">
+    <details class="fins" id="fins" data-visite="fins">
       <summary>Réglages fins</summary>
       <fieldset class="rangee">
         <legend>Le film parle</legend>
@@ -154,7 +159,7 @@
       <div id="bloc-os" class="carte">
         <label for="cle-os">Trouver les sous-titres d’un film tout seul : ta clé OpenSubtitles</label>
         <div class="champ">
-          <input type="password" id="cle-os" placeholder="Clé d’API" autocomplete="off" spellcheck="false">
+          <input type="password" id="cle-os" data-prive placeholder="Clé d’API" autocomplete="off" spellcheck="false">
           <button type="button" id="enregistrer-cle-os" class="btn-2">Enregistrer</button>
         </div>
         <p class="note"><a href="https://www.opensubtitles.com/consumers" target="_blank" rel="noopener">Obtenir une clé gratuite</a> · pour les films et épisodes ; le titre de la vidéo part chez OpenSubtitles.</p>
@@ -167,8 +172,9 @@
     </details>
   </main>
 
-  <footer class="pied">Réplique 0.8.18 · aucune vidéo n’est gardée ; tes sous-titres restent sur ton ordinateur</footer>
+  <footer class="pied">Réplique 0.9.0 · aucune vidéo n’est gardée ; tes sous-titres restent sur ton ordinateur</footer>
   <script src="lib/cible.js"></script>
   <script src="panneau.js"></script>
+  <script type="module" src="aide-panneau.js"></script>
 </body>
 </html>

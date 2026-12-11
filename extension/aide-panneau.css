@@ -1,0 +1,23 @@
+/* Le coin d'aide « ? » (skill nouveautes) : branché sur les jetons cuivre de Réplique (jetons.css), sur le MÊME
+   élément qu'eux (:root, et :root du sombre système), sinon le sombre ne suit pas. */
+:root {
+  --nv-fond: var(--bg); --nv-surface: var(--surface-strong); --nv-surface-2: var(--surface);
+  --nv-texte: var(--fg); --nv-texte-2: var(--fg-2); --nv-doux: var(--muted); --nv-bord: var(--line);
+  --nv-accent: var(--primary); --nv-accent-fort: var(--primary-strong); --nv-accent-doux: var(--primary-soft);
+  --nv-accent-texte: var(--text-accent); --nv-sur-accent: var(--on-primary); --nv-focus: var(--focus);
+  --nv-ok-fond: var(--ok-bg); --nv-ok: var(--ok-fg); --nv-attention-fond: var(--warn-bg); --nv-attention: var(--warn-fg);
+  --nv-rayon: 20px; --nv-rayon-moyen: 14px; --nv-rayon-petit: 10px;
+  --nv-police: var(--font);
+  --nv-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --nv-ombre: 0 18px 44px rgba(60, 30, 10, .2), 0 2px 8px rgba(60, 30, 10, .06);
+  --nv-voile: rgba(28, 18, 12, .42);
+  /* Le panneau est petit (344 px) : un « ? » à la taille de l'interrupteur. */
+  --nv-aide-taille: 30px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --nv-ombre: 0 18px 44px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3);
+    --nv-voile: rgba(0, 0, 0, .58);
+  }
+}
+#aide > svg { width: 16px; height: 16px; }

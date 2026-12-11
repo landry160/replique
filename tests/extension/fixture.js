@@ -25,6 +25,11 @@ export const test = base.extend({
       viewport: { width: 1000, height: 700 },
       args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`, '--autoplay-policy=no-user-gesture-required'],
     });
+    // Les tests d'avant ne voient jamais la fenêtre des nouveautés : elle est « déjà vue » sur les pages de l'extension
+    // (nouveautes.spec.js la teste, avec « nv-essai » dans l'adresse du panneau).
+    await context.addInitScript(() => {
+      if (location.protocol === 'chrome-extension:' && !location.search.includes('nv-essai')) localStorage.setItem('replique.nv.vu', JSON.stringify('99.0.0'));
+    });
     await use(context);
     await context.close();
     rmSync(profil, { recursive: true, force: true });

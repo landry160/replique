@@ -1,0 +1,40 @@
+{
+  "app": "replique",
+  "versions": [
+    {
+      "version": "0.9.0",
+      "date": "2026-12-11",
+      "resume": "Un « ? » pour les nouveautés, le tour du panneau et signaler un problème",
+      "pages": [
+        {
+          "genre": "nouveau",
+          "titre": "Un « ? » dans le panneau",
+          "texte": "Il rouvre ces nouveautés, te fait faire le tour du panneau et te laisse signaler un problème, une idée ou une question.",
+          "points": ["Les nouveautés, une seule fois par version", "Le tour du panneau, quand tu veux", "Signaler : un numéro à garder, sans compte"],
+          "pourToi": "Un site où Réplique ne marche pas ? Dis-le en deux phrases, on le règle.",
+          "montreMoi": "replique",
+          "image": {
+            "clair": "0.9.0/aide-clair.webp",
+            "sombre": "0.9.0/aide-sombre.webp",
+            "alt": "Le panneau de Réplique, le menu du « ? » ouvert : Nouveautés, Visite guidée, Signaler un problème",
+            "repere": { "x": 73.8, "y": 4.8 }
+          }
+        }
+      ]
+    }
+  ],
+  "visites": [
+    {
+      "id": "replique",
+      "titre": "Le tour du panneau",
+      "duree": "1 minute",
+      "etapes": [
+        { "id": "interrupteur", "cible": "interrupteur", "titre": "Allume les sous-titres", "texte": "Sur la vidéo de cet onglet. Le raccourci Alt + Maj + S fait pareil, sans ouvrir le panneau." },
+        { "id": "langue", "cible": "langue", "titre": "Dans quelle langue", "texte": "Français ou anglais : Réplique traduit si le film parle l’autre langue." },
+        { "id": "source", "cible": "source", "titre": "D’où vient le texte", "texte": "L’IA écoute le film, ou tu donnes un fichier .srt ou .vtt." },
+        { "id": "fins", "cible": "fins", "titre": "Les réglages fins", "texte": "Le décalage, la taille et la place des sous-titres, et le diagnostic quand un site résiste." },
+        { "id": "aide", "cible": "aide", "titre": "Une question ?", "texte": "Le « ? » rouvre ce tour, les nouveautés de chaque version, et sert à signaler un problème." }
+      ]
+    }
+  ]
+}
